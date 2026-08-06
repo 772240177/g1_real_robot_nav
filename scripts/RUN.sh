@@ -1,84 +1,68 @@
 #!/usr/bin/env bash
 
+# 清除 snap 环境变量，防止 GLIBC 冲突
+unset SNAP SNAP_USER_COMMON SNAP_USER_DATA SNAP_COMMON SNAP_DATA SNAP_LIBRARY_PATH
+unset GTK_PATH GTK_IM_MODULE_FILE GTK_EXE_PREFIX
+unset GIO_MODULE_DIR GIO_LAUNCHED_DESKTOP_FILE
+unset GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR
+unset LOCPATH
+unset VSCODE_NLS_CONFIG MXC_BIN_DIR
+export XDG_DATA_DIRS=/usr/share/ubuntu:/usr/share/gnome:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(dirname -- "$SCRIPT_DIR")"
 cd "$WORKSPACE_ROOT" || exit 1
 
-# gnome-terminal --title="map" -- bash -c "source install/setup.bash; ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true"
-# gnome-terminal --title="rviz2" -- bash -c "source install/setup.bash; rviz2"
+LOG_DIR="$WORKSPACE_ROOT/logs"
+mkdir -p "$LOG_DIR"
 
-# fast_lio
-# ros2 launch fast_lio mapping.launch.py use_sim_time:=true
+source install/setup.bash
 
-# 旧版导航
-# gnome-terminal --title="nav2" -- bash -c "
-# source install/setup.bash; 
-# ros2 launch nav2_bringup bringup_launch.py \
-# use_sim_time:=True \
-# map:=/home/pio/Nav2_ws/src/nav2/maps/test_map.yaml \
-# params_file:=/home/pio/Nav2_ws/src/nav2/config/my_nav2_params.yaml"
+# 删除后台 Gazebo 进程
+pkill -9 -f 'gz sim' 2>/dev/null
+pkill -9 -f 'fast_lio' 2>/dev/null
+sleep 1
 
-# 删除后台运行的Gazebo进程
-# killall -9 gzserver gzclient
+echo "========================================="
+echo "  启动 3D SLAM (RUN.sh)"
+echo "  日志目录: $LOG_DIR"
+echo "========================================="
 
-# 键盘控制
-# ros2 run teleop_twist_keyboard teleop_twist_keyboard
+# Gazebo 仿真环境
+echo "[1/6] 启动 Gazebo..."
+ros2 launch get_urdf get_urdf_launch.py > "$LOG_DIR/gazebo.log" 2>&1 &
+PID1=$!
 
-# slam_toolbox 边建图边导航
-# gnome-terminal --title="bringup" -- bash -c "source install/setup.bash; \
-# ros2 launch nav2_bringup bringup_launch.py \
-# use_sim_time:=True \
-# slam:=True \
-# map:=/home/pio/Nav2_ws/src/nav2/maps/test_map.yaml \
-# params_file:=/home/pio/Nav2_ws/src/nav2/config/my_nav2_params.yaml"
+# FAST-LIO 里程计
+echo "[2/6] 启动 FAST-LIO..."
+ros2 launch fast_lio mapping.launch.py use_sim_time:=true > "$LOG_DIR/fast_lio.log" 2>&1 &
+PID2=$!
 
-# # slam_toolbox 纯定位
-# gnome-terminal --title="localization" -- bash -c "source install/setup.bash; \
-# ros2 launch slam_toolbox localization_launch.py \
-# use_sim_time:=True \
-# slam_params_file:=/home/pio/Nav2_ws/src/nav2/config/my_localization_params.yaml"
+# lio_interface
+echo "[3/6] 启动 lio_interface..."
+ros2 launch lio_interface lio_interface_launch.py > "$LOG_DIR/lio_interface.log" 2>&1 &
+PID3=$!
 
-# # nav2 纯导航
-# gnome-terminal --title="navigation" -- bash -c "source install/setup.bash; \
-# ros2 launch nav2_bringup navigation_launch.py \
-# use_sim_time:=True \
-# params_file:=/home/pio/Nav2_ws/src/nav2/config/my_nav2_params.yaml"
+# sensor_scan_generation
+echo "[4/6] 启动 sensor_scan_generation..."
+ros2 launch sensor_scan_generation sensor_scan_generation_launch.py > "$LOG_DIR/sensor_scan.log" 2>&1 &
+PID4=$!
 
+# 3D->2D 点云
+echo "[5/6] 启动 pointcloud_to_laserscan..."
+ros2 launch me_nav2_bringup pointcloud_to_laserscan_launch.py > "$LOG_DIR/pointcloud2d.log" 2>&1 &
+PID5=$!
 
-# 3D SLAM
+# small_gicp_relocalization (可选)
+echo "[6/6] 启动 small_gicp_relocalization..."
+ros2 launch small_gicp_relocalization small_gicp_relocalization_launch.py > "$LOG_DIR/reloc.log" 2>&1 &
+PID6=$!
 
-gnome-terminal --title="urdf" -- bash -c "
-killall -9 gzserver gzclient;
-source install/setup.bash; 
-ros2 launch get_urdf get_urdf_launch.py"
+echo ""
+echo "========================================="
+echo "  所有进程已启动"
+echo "  PID: GAZEBO=$PID1 FASTLIO=$PID2 LIO_IF=$PID3 SENSOR=$PID4 PCD2D=$PID5 RELOC=$PID6"
+echo "  查看日志: tail -f $LOG_DIR/*.log"
+echo "========================================="
 
-# fast-lio 里程计
-gnome-terminal --title="fast-lio 里程计" -- bash -c "
-source install/setup.bash; 
-ros2 launch fast_lio mapping.launch.py use_sim_time:=true"
-
-gnome-terminal --title="lio_interface" -- bash -c "
-source install/setup.bash; 
-ros2 launch lio_interface lio_interface_launch.py"
-
-gnome-terminal --title="sensor_scan_generation" -- bash -c "
-source install/setup.bash;
-ros2 launch sensor_scan_generation sensor_scan_generation_launch.py"
-
-# 3d点云转2d点云
-gnome-terminal --title="3d点云转2d点云" -- bash -c "
-source install/setup.bash; 
-ros2 launch me_nav2_bringup pointcloud_to_laserscan_launch.py"
-
-# small_gicp_relocalization 位姿重定位
-gnome-terminal --title="small_gicp_relocalization" -- bash -c "
-source install/setup.bash; 
-ros2 launch small_gicp_relocalization small_gicp_relocalization_launch.py"
-
-# slam_toolbox 边建图边导航 (使用自定义参数文件，设置 min_laser_range: 0.45)
-
-# ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true 
-
-# ros2 launch slam_toolbox online_async_launch.py \
-#     use_sim_time:=true \
-#     slam_params_file:=/home/pio/Nav2_3D_ws/src/me_nav2_bringup/config/slam_toolbox_params.yaml
+wait

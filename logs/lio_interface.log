@@ -1,0 +1,7 @@
+[INFO] [launch]: All log files can be found below /home/ai102/.ros/log/2026-08-06-11-11-38-753136-ai102-29735
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [lio_interface_node-1]: process started with pid [29759]
+[lio_interface_node-1] [0m[INFO] [1785985898.839583945] [lio_interface]: [35mLioInterface node is START[0m[0m
+[lio_interface_node-1] [0m[INFO] [1785985947.798648344] [rclcpp]: signal_handler(SIGINT/SIGTERM)[0m
+[lio_interface_node-1] [0m[INFO] [1785985947.800681695] [lio_interface]: [35mLioInterface node is OVER[0m[0m
+[INFO] [lio_interface_node-1]: process has finished cleanly [pid 29759]

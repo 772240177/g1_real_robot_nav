@@ -15,4 +15,6 @@ __pycache__/
 
 .claude/
 .codex
-CLAUDE.md
+CLAUDE.md*.pcd
+*.pcd
+logs/

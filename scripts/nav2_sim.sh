@@ -1,80 +1,96 @@
 #!/usr/bin/env bash
 
+# 清除 snap 环境变量，防止 GLIBC 冲突
+unset SNAP SNAP_USER_COMMON SNAP_USER_DATA SNAP_COMMON SNAP_DATA SNAP_LIBRARY_PATH
+unset GTK_PATH GTK_IM_MODULE_FILE GTK_EXE_PREFIX
+unset GIO_MODULE_DIR GIO_LAUNCHED_DESKTOP_FILE
+unset GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR
+unset LOCPATH
+unset VSCODE_NLS_CONFIG MXC_BIN_DIR
+export XDG_DATA_DIRS=/usr/share/ubuntu:/usr/share/gnome:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop
+
+# 隔离外部 ROS 图 / Gazebo transport 串扰(当前环境存在另一个 ROS_DOMAIN_ID=0 的
+# ROS 图在发布 /clock 和 /tf, 曾导致仿真时钟分裂成两个时间轴)
+# 注意: 手动开终端操作本仿真(如 ros2 topic)时, 也需 export 相同的 ROS_DOMAIN_ID
+export ROS_DOMAIN_ID=42
+export GZ_PARTITION=lidar_nav2_sim
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(dirname -- "$SCRIPT_DIR")"
 cd "$WORKSPACE_ROOT" || exit 1
 
 # 仿真导航启动脚本
+# 所有进程以后台方式启动，日志输出到 logs/ 目录
 
-# 杀死之前的 Gazebo 进程
-# killall -9 gzserver gzclient
+LOG_DIR="$WORKSPACE_ROOT/logs"
+mkdir -p "$LOG_DIR"
 
-# 键盘控制
-# ros2 run teleop_twist_keyboard teleop_twist_keyboard
+# 清理旧进程
+pkill -9 -f 'gz sim' 2>/dev/null
+pkill -9 -f 'fast_lio' 2>/dev/null
+pkill -9 -f 'lio_interface' 2>/dev/null
+pkill -9 -f 'gui_teleop' 2>/dev/null
+pkill -9 -f 'bt_navigator' 2>/dev/null
+pkill -9 -f 'planner_server' 2>/dev/null
+pkill -9 -f 'controller_server' 2>/dev/null
+pkill -9 -f 'nav2_bringup' 2>/dev/null
+pkill -9 -f 'map_server' 2>/dev/null
+pkill -9 -f 'sensor_scan' 2>/dev/null
+pkill -9 -f 'pointcloud_to_laserscan' 2>/dev/null
+pkill -9 -f 'parameter_bridge' 2>/dev/null
+pkill -9 -f 'robot_state_publisher' 2>/dev/null
+pkill -9 -f 'rviz2' 2>/dev/null
+sleep 1
 
-# 可能会导致 /cmd_vel 话题被占用
-# gui控制小车
-gnome-terminal --title="GUI控制" -- bash -c "
-source install/setup.bash;
-ros2 run gui_teleop gui_teleop_node"
+echo "========================================="
+echo "  启动仿真导航 (Nav Sim)"
+echo "  日志目录: $LOG_DIR"
+echo "========================================="
 
-# -----------------------------------------------------------------------------------
-# # 使用fast-lio作为里程计
-gnome-terminal --title="FAST-LIO 里程计" -- bash -c "
-source install/setup.bash;
-ros2 launch fast_lio mapping.launch.py"
+source install/setup.bash
 
-# 里程计接口
-gnome-terminal --title="lio_interface" -- bash -c "
-source install/setup.bash;
-ros2 launch lio_interface lio_interface_launch.py"
+# 1. GUI 遥控
+echo "[1/7] 启动 GUI 遥控..."
+ros2 run gui_teleop gui_teleop_node > "$LOG_DIR/gui_teleop.log" 2>&1 &
+PID1=$!
 
-# ------------------------------------------------------------------------------------
+# 2. FAST-LIO 里程计
+echo "[2/7] 启动 FAST-LIO 里程计..."
+ros2 launch fast_lio mapping.launch.py > "$LOG_DIR/fast_lio.log" 2>&1 &
+PID2=$!
 
-# # 使用point-lio作为里程计
-# gnome-terminal --title="点云格式转换器" -- bash -c "
-# source install/setup.bash;
-# ros2 run ign_sim_pointcloud_tool ign_sim_pointcloud_tool_node --ros-args \
-#   -p pcd_topic:=/livox/lidar \
-#   -p n_scan:=50 \
-#   -p horizon_scan:=360 \
-#   -p ang_bottom:=7.22 \
-#   -p ang_res_y:=1.248"
+# 3. 里程计接口
+echo "[3/7] 启动 lio_interface..."
+ros2 launch lio_interface lio_interface_launch.py > "$LOG_DIR/lio_interface.log" 2>&1 &
+PID3=$!
 
-# gnome-terminal --title="Point-LIO 里程计" -- bash -c "
-# source install/setup.bash;
-# ros2 launch point_lio point_lio.launch.py use_sim_time:=True\
-#   point_lio_cfg_dir:=/home/pio/Nav2_3D_ws/src/localization/point_lio/config/mid360_sim.yaml"
+# 4. Gazebo 仿真环境
+echo "[4/7] 启动 Gazebo 仿真..."
+ros2 launch get_urdf get_urdf_launch.py > "$LOG_DIR/gazebo.log" 2>&1 &
+PID4=$!
 
-# gnome-terminal --title="lio_interface" -- bash -c "
-# source install/setup.bash;
-# ros2 launch lio_interface pointlio_lio_interface_launch.py"
+# 5. sensor_scan_generation
+echo "[5/7] 启动 sensor_scan_generation..."
+ros2 launch sensor_scan_generation sensor_scan_generation_launch.py > "$LOG_DIR/sensor_scan.log" 2>&1 &
+PID5=$!
 
-# ------------------------------------------------------------------------------------
+# 6. 3D->2D 点云转换
+echo "[6/7] 启动 pointcloud_to_laserscan..."
+ros2 launch me_nav2_bringup pointcloud_to_laserscan_launch.py > "$LOG_DIR/pointcloud2d.log" 2>&1 &
+PID6=$!
 
+# 7. Nav2 导航 (含重定位)
+echo "[7/7] 启动 Nav2 导航..."
+ros2 launch me_nav2_bringup my_nav2_launch.py > "$LOG_DIR/nav2.log" 2>&1 &
+PID7=$!
 
-# Gazebo 仿真环境
-gnome-terminal --title="Gazebo 仿真" -- bash -c "
-killall -9 gzserver gzclient;
-source install/setup.bash;
-ros2 launch get_urdf get_urdf_launch.py"
+echo ""
+echo "========================================="
+echo "  所有进程已启动"
+echo "  PID: GUI=$PID1 FASTLIO=$PID2 LIO_IF=$PID3 GAZEBO=$PID4 SENSOR=$PID5 PCD2D=$PID6 NAV2=$PID7"
+echo ""
+echo "  查看日志: tail -f $LOG_DIR/*.log"
+echo "  停止所有: pkill -f 'gz sim|fast_lio|lio_interface|gui_teleop|bt_navigator|planner_server|controller_server|parameter_bridge|robot_state_publisher|sensor_scan|pointcloud_to_laserscan|rviz2'"
+echo "========================================="
 
-gnome-terminal --title="sensor_scan_generation" -- bash -c "
-source install/setup.bash;
-ros2 launch sensor_scan_generation sensor_scan_generation_launch.py"
-
-gnome-terminal --title="3d点云转2d" -- bash -c "
-source install/setup.bash;
-ros2 launch me_nav2_bringup pointcloud_to_laserscan_launch.py"
-
-# gnome-terminal --title="small_gicp 重定位" -- bash -c "
-# source install/setup.bash;
-# ros2 launch small_gicp_relocalization small_gicp_relocalization_launch.py"
-
-gnome-terminal --title="KISS + GICP 重定位" -- bash -c "
-source install/setup.bash;
-ros2 launch global_relocalization_kiss_matcher global_kiss_matcher_relocalization_launch.py"
-
-gnome-terminal --title="Nav2 导航" -- bash -c "
-source install/setup.bash;
-ros2 launch me_nav2_bringup my_nav2_launch.py"
+wait

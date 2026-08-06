@@ -54,7 +54,7 @@ Visualization Manager:
         Z: 0
       Plane: XY
       Plane Cell Count: 10
-      Reference Frame: base_link
+      Reference Frame: base_footprint
       Value: true
     - Alpha: 0.699999988079071
       Class: rviz_default_plugins/Map

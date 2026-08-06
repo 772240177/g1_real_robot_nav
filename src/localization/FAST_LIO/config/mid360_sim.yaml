@@ -1,0 +1,56 @@
+/**:
+    ros__parameters:
+        # Gazebo 仿真专用配置 (gz gpu_lidar 快照式点云 + gz IMU)
+        # 与真机 mid360.yaml 的差异:
+        #   - 仿真场景小(墙距 3~8m), 体素滤波从 0.5 降到 0.2, 保留更多几何细节
+        #   - 仿真里 LiDAR 与 IMU 同在 livox_frame, 外参为 0 且关闭在线外参估计
+        #     (真机的在线估计在仿真的小激励下会漂移)
+        #   - blind 从 0.5 降到 0.3 (仿真车更小, 近处有效点更多)
+        feature_extract_enable: false
+        point_filter_num: 3
+        max_iteration: 4
+        filter_size_surf: 0.2
+        filter_size_map: 0.2
+        cube_side_length: 1000.0
+        runtime_pos_log_enable: false
+        map_file_path: "./test.pcd"
+
+        common:
+            lid_topic:  "/livox/lidar"
+            imu_topic:  "/livox/imu"
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            # Gazebo 用 5 (default_handler): gz gpu_lidar 是快照式点云,
+            # 无逐点时间戳属正常现象; handler 已过滤 NaN/Inf (朝天射线返回 Inf)
+            lidar_type: 5                # 1 for Livox serials LiDAR, 2 for Velodyne LiDAR, 3 for ouster LiDAR, 4 for any other pointcloud input
+            scan_line:  4
+            blind: 0.3
+            timestamp_unit: 3
+            scan_rate: 10
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree:    360.0
+            det_range:     100.0
+            extrinsic_est_en:  false     # 仿真中 LiDAR/IMU 同 frame, 关闭在线外参估计
+            extrinsic_T: [ 0.0, 0.0, 0.0 ]
+            extrinsic_R: [ 1., 0., 0.,
+                            0., 1., 0.,
+                            0., 0., 1.]
+
+        publish:
+            path_en: true
+            effect_map_en: false
+            map_en: true
+            scan_publish_en:  true
+            dense_publish_en: false
+            scan_bodyframe_pub_en: true
+
+        pcd_save:
+            pcd_save_en: true
+            interval: -1

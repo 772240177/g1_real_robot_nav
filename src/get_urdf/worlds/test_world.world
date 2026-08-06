@@ -74,6 +74,17 @@
       <real_time_factor>1</real_time_factor>
       <real_time_update_rate>1000</real_time_update_rate>
     </physics>
+    <!-- Gazebo Sim (Harmonic) 系统插件: 一旦 SDF 中声明了任何 plugin,
+         gz-sim 就不会再加载 server.config 里的默认插件, 所以四个都要写上。
+         其中 sensors-system 是 gpu_lidar / imu 传感器出数据的前提。 -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <!-- IMU 传感器由独立的 imu-system 负责, 不属于 sensors-system(只管渲染类传感器) -->
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
     <scene>
       <ambient>0.4 0.4 0.4 1</ambient>
       <background>0.7 0.7 0.7 1</background>

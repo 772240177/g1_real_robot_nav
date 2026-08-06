@@ -1,9 +1,16 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
     remappings = [("/tf", "tf"), ("/tf_static", "tf_static")]
+
+    # 动态获取先验 PCD 地图路径
+    pkg_share = get_package_share_directory('me_nav2_bringup')
+    default_pcd = os.path.join(pkg_share, 'pcd', 'test.pcd')
 
     node = Node(
         package="global_relocalization_kiss_matcher",
@@ -33,7 +40,7 @@ def generate_launch_description():
                 "base_frame": "base_footprint",
                 "lidar_frame": "livox_frame",
                 "robot_base_frame": "base_footprint",
-                "prior_pcd_file": "/home/pio/Nav2_3D_ws/src/me_nav2_bringup/pcd/nav_test_4_27.pcd",
+                "prior_pcd_file": default_pcd,
                 "input_cloud_topic": "/registered_scan",
             }
         ],
