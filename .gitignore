@@ -15,6 +15,10 @@ __pycache__/
 
 .claude/
 .codex
-CLAUDE.md*.pcd
+CLAUDE.md
 *.pcd
 logs/
+
+# 本地试验副本与备份，不作为真实启动入口
+*.bak
+* copy.*

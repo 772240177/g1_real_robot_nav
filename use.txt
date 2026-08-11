@@ -1,0 +1,41 @@
+# ==================== 真机导航（推荐） ====================
+
+source ~/Lidar_nav2_ws/scripts/setup_g1_ros.sh
+
+# 一键启动：FAST-LIO + 倒装校正 + AMCL/Nav2 + twist_mux + SDK2 运动桥。
+# 运动桥启动后默认锁定，不会立即运动。
+./scripts/nav2_real.sh
+
+# 在 RViz 中先点 “2D Pose Estimate” 对齐机器人初始位置。
+# 确认 /scan、代价地图和路径正常，现场安全并准备好遥控器后再开门：
+./scripts/arm_motion.sh
+
+# 立即急停；急停同时会关闭 enable_motion。
+./scripts/emergency_stop.sh
+
+# 解除急停，但不会自动恢复运动；如需继续必须再次手动开门。
+./scripts/emergency_stop.sh off
+./scripts/arm_motion.sh
+
+# 正常关门（同时发送 StopMove）：
+./scripts/disarm_motion.sh
+
+
+# ==================== 低速人工接管测试 ====================
+# 导航运行期间不要直接发布 /cmd_vel。发布到 twist_mux 的高优先级入口：
+
+# 前进 1 秒
+ros2 topic pub -r 10 --times 10 /teleop_cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.20}, angular: {z: 0.0}}"
+
+# 后退 1 秒
+ros2 topic pub -r 10 --times 10 /teleop_cmd_vel geometry_msgs/msg/Twist "{linear: {x: -0.20}, angular: {z: 0.0}}"
+
+# 左转 1 秒
+ros2 topic pub -r 10 --times 10 /teleop_cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.15}}"
+
+# 右转 1 秒
+ros2 topic pub -r 10 --times 10 /teleop_cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: -0.15}}"
+
+
+# “只启动运动桥”的裸测流程不使用 arm_motion.sh；该脚本会主动检查完整
+# Nav2、定位、Collision Monitor 和速度仲裁链，缺少任一环节都会拒绝开门。

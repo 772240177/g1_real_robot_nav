@@ -1,81 +1,183 @@
 #!/usr/bin/env bash
+set -Eeuo pipefail
 
-# 清除 snap 环境变量，防止 GLIBC 冲突
-unset SNAP SNAP_USER_COMMON SNAP_USER_DATA SNAP_COMMON SNAP_DATA SNAP_LIBRARY_PATH
-unset GTK_PATH GTK_IM_MODULE_FILE GTK_EXE_PREFIX
-unset GIO_MODULE_DIR GIO_LAUNCHED_DESKTOP_FILE
-unset GDK_PIXBUF_MODULE_FILE GDK_PIXBUF_MODULEDIR
-unset LOCPATH
-unset VSCODE_NLS_CONFIG MXC_BIN_DIR
-export XDG_DATA_DIRS=/usr/share/ubuntu:/usr/share/gnome:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop
+# Saved-map navigation for the upside-down MID-360 on G1.
+# Motion always starts disarmed; this script never sets enable_motion=true.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(dirname -- "$SCRIPT_DIR")"
-cd "$WORKSPACE_ROOT" || exit 1
-
-# 实机导航启动脚本
-# 所有进程以后台方式启动，日志输出到 logs/ 目录
-
 LOG_DIR="$WORKSPACE_ROOT/logs"
+MAP_FILE="$WORKSPACE_ROOT/src/me_nav2_bringup/map/map1/test_map.yaml"
+PIDS=()
+
+cleanup() {
+    local status=$?
+    trap - EXIT INT TERM
+    for pid in "${PIDS[@]}"; do
+        kill -INT "$pid" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+    exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+cd "$WORKSPACE_ROOT"
+source "$SCRIPT_DIR/setup_g1_ros.sh"
+G1_INTERFACE="$G1_NETWORK_INTERFACE"
 mkdir -p "$LOG_DIR"
 
-# 清理旧进程
-pkill -9 -f 'livox_ros_driver' 2>/dev/null
-pkill -9 -f 'fast_lio' 2>/dev/null
-pkill -9 -f 'lio_interface' 2>/dev/null
-pkill -9 -f 'nav2' 2>/dev/null
-pkill -9 -f 'sensor_scan' 2>/dev/null
-pkill -9 -f 'pointcloud_to_laserscan' 2>/dev/null
-sleep 1
+wait_for_topic() {
+    local topic=$1
+    local seconds=${2:-30}
+    timeout --kill-after=2s "${seconds}s" ros2 topic echo "$topic" --once --no-arr \
+        >/dev/null 2>&1
+}
 
-echo "========================================="
-echo "  启动实机导航 (Nav Real)"
-echo "  日志目录: $LOG_DIR"
-echo "========================================="
+wait_for_active() {
+    local node=$1
+    local deadline=$((SECONDS + ${2:-45}))
+    while (( SECONDS < deadline )); do
+        if timeout --kill-after=1s 3s ros2 lifecycle get "$node" 2>/dev/null \
+            | grep -q '^active '; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
 
-source install/setup.bash
+wait_for_node() {
+    local node=$1
+    local deadline=$((SECONDS + ${2:-30}))
+    while (( SECONDS < deadline )); do
+        if timeout --kill-after=1s 3s ros2 node list 2>/dev/null | grep -Fxq "$node"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
 
-# 1. Livox LiDAR 驱动
-echo "[1/6] 启动 Livox LiDAR 驱动..."
-ros2 launch livox_ros_driver2 fast_lio_msg_MID360_launch.py > "$LOG_DIR/livox_driver.log" 2>&1 &
-PID1=$!
+echo "[preflight] 检查静态地图、G1 网卡和传感器..."
+if [[ ! -r "$MAP_FILE" ]]; then
+    echo "错误: 找不到地图 $MAP_FILE；请先 ./scripts/save_map.sh" >&2
+    exit 1
+fi
+if ! ip link show dev "$G1_INTERFACE" 2>/dev/null | grep -q 'state UP'; then
+    echo "错误: G1 SDK2 网卡 $G1_INTERFACE 不存在或未 UP" >&2
+    exit 1
+fi
+if [[ "$(ip route get "$G1_IP" 2>/dev/null)" != *"dev $G1_INTERFACE"* ]]; then
+    echo "错误: 到 G1($G1_IP) 的路由没有经过 $G1_INTERFACE" >&2
+    ip route get "$G1_IP" 2>/dev/null || true
+    exit 1
+fi
+for topic in /utlidar/cloud_livox_mid360 /utlidar/imu_livox_mid360; do
+    if ! timeout --kill-after=2s 45s ros2 topic echo "$topic" --once --no-arr \
+        >/dev/null 2>&1; then
+        echo "错误: 45 秒内未收到 $topic" >&2
+        exit 1
+    fi
+done
 
-# 2. FAST-LIO 里程计
-echo "[2/6] 启动 FAST-LIO 里程计..."
-ros2 launch fast_lio mapping.launch.py > "$LOG_DIR/fast_lio.log" 2>&1 &
-PID2=$!
+# Stop only the old nodes that conflict with this navigation chain.
+pkill -INT -f 'ros2 launch me_nav2_bringup my_nav2_launch.py' 2>/dev/null || true
+pkill -INT -f 'ros2 launch g1_cmd_vel_bridge' 2>/dev/null || true
+pkill -INT -f 'fastlio_mapping|pc2_to_scan.py|async_slam_toolbox_node' 2>/dev/null || true
+pkill -INT -f 'g1_cmd_vel_bridge_node|controller_server|planner_server|bt_navigator|amcl|collision_monitor|velocity_smoother|twist_mux|robot_state_publisher' \
+    2>/dev/null || true
+sleep 2
 
-# 3. 里程计接口
-echo "[3/6] 启动 lio_interface..."
-ros2 launch lio_interface fastlio_lio_interface_launch.py > "$LOG_DIR/lio_interface.log" 2>&1 &
-PID3=$!
+echo "[1/4] FAST-LIO odometry..."
+ros2 launch fast_lio mapping.launch.py config_file:=mid360_relay.yaml rviz:=false \
+    > "$LOG_DIR/fast_lio.log" 2>&1 &
+PIDS+=("$!")
+sleep 10
 
-# 4. 机器人描述 (URDF)
-echo "[4/6] 启动机器人描述..."
-ros2 launch gld_robot_description gld_robot_description_launch.py > "$LOG_DIR/robot_desc.log" 2>&1 &
-PID4=$!
+echo "[2/4] Corrected /odom_2d and gravity-level /scan..."
+python3 "$SCRIPT_DIR/pc2_to_scan.py" --ros-args \
+    -p cloud_topic:=/cloud_registered \
+    -p odom_topic:=/Odometry \
+    -p corrected_odom_topic:=/odom_2d \
+    -p world_frame:=camera_init \
+    -p corrected_world_frame:=odom_2d \
+    -p target_frame:=base_link \
+    -p upside_down_mount:=true \
+    -p min_height:=-1.10 \
+    -p max_height:=0.30 \
+    -p range_min:=0.55 \
+    -p range_max:=30.0 \
+    > "$LOG_DIR/pointcloud2d.log" 2>&1 &
+PIDS+=("$!")
+sleep 3
+if ! wait_for_topic /odom_2d 30 || ! wait_for_topic /scan 30; then
+    echo "错误: 未形成 /odom_2d 或 /scan，请检查 FAST-LIO/投影日志" >&2
+    exit 1
+fi
 
-# 5. sensor_scan_generation + pointcloud_to_laserscan
-echo "[5/6] 启动 sensor_scan_generation..."
-ros2 launch sensor_scan_generation sensor_scan_generation_launch.py > "$LOG_DIR/sensor_scan.log" 2>&1 &
-PID5=$!
+echo "[3/4] Saved-map localization and Nav2 (motion output remains gated)..."
+ros2 launch me_nav2_bringup my_nav2_launch.py map:="$MAP_FILE" \
+    > "$LOG_DIR/nav2.log" 2>&1 &
+PIDS+=("$!")
+for node in /map_server /amcl /controller_server /planner_server /bt_navigator \
+    /velocity_smoother /collision_monitor; do
+    if ! wait_for_active "$node" 60; then
+        echo "错误: Nav2 节点 $node 未进入 active，请检查 $LOG_DIR/nav2.log" >&2
+        exit 1
+    fi
+done
 
-echo "[5b/6] 启动 pointcloud_to_laserscan..."
-ros2 launch me_nav2_bringup pointcloud_to_laserscan_launch.py > "$LOG_DIR/pointcloud2d.log" 2>&1 &
-PID5b=$!
+echo "[4/4] Unitree SDK2 bridge on $G1_INTERFACE (DISARMED)..."
+# ROS nodes use CycloneDDS, but this process embeds Unitree's CycloneDDS SDK.
+# Use Fast DDS for its ROS side to avoid loading two CycloneDDS ABIs together.
+env -u CYCLONEDDS_URI RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=0 \
+    ros2 launch g1_cmd_vel_bridge g1_cmd_vel_bridge_sdk2_nav.launch.py \
+    network_interface:="$G1_INTERFACE" \
+    > "$LOG_DIR/g1_bridge.log" 2>&1 &
+PIDS+=("$!")
+if ! wait_for_node /g1_cmd_vel_bridge 30; then
+    echo "错误: SDK2 运动桥未启动，请检查 $LOG_DIR/g1_bridge.log" >&2
+    exit 1
+fi
+if [[ "$(timeout --kill-after=1s 5s env -u CYCLONEDDS_URI \
+    RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=0 \
+    ros2 param get /g1_cmd_vel_bridge enable_motion \
+    2>/dev/null || true)" != *"False"* ]]; then
+    echo "错误: 运动桥没有以 enable_motion=false 启动，拒绝继续" >&2
+    exit 1
+fi
 
-# 6. Nav2 导航
-echo "[6/6] 启动 Nav2 导航..."
-ros2 launch me_nav2_bringup my_nav2_launch.py > "$LOG_DIR/nav2.log" 2>&1 &
-PID6=$!
+for pid in "${PIDS[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+        echo "错误: 导航核心进程启动失败，请检查 $LOG_DIR 下日志" >&2
+        exit 1
+    fi
+done
 
-echo ""
-echo "========================================="
-echo "  所有进程已启动"
-echo "  PID: DRIVER=$PID1 FASTLIO=$PID2 LIO_IF=$PID3 URDF=$PID4 SENSOR=$PID5 PCD2D=$PID5b NAV2=$PID6"
-echo ""
-echo "  查看日志: tail -f $LOG_DIR/*.log"
-echo "  停止所有: pkill -f 'livox_ros_driver|fast_lio|lidar_interface|gld_robot|nav2|sensor_scan|pointcloud_to_laserscan'"
-echo "========================================="
+cat <<EOF
 
-wait
+=========================================
+真机导航已启动，但运动仍然锁定。
+
+1. 在 RViz 设置 2D Pose Estimate，使机器人与保存地图对齐。
+2. 确认路径、代价地图和 /scan 正常。
+3. 现场清空人员与障碍并准备遥控器急停后，才执行：
+   ./scripts/arm_motion.sh
+
+安全接管（发布到 twist_mux 高优先级入口）：
+   ros2 topic pub -r 10 --times 10 /teleop_cmd_vel geometry_msgs/msg/Twist \
+     "{linear: {x: 0.2}, angular: {z: 0.0}}"
+
+立即急停：
+   ./scripts/emergency_stop.sh
+
+日志：tail -f logs/g1_bridge.log logs/nav2.log
+=========================================
+EOF
+
+# If any core child exits, stop the complete chain, including the hardware bridge.
+set +e
+wait -n "${PIDS[@]}"
+STATUS=$?
+echo "导航核心进程已退出（状态 $STATUS），正在停止整条导航链。" >&2
+exit "$STATUS"

@@ -282,6 +282,24 @@ void lasermap_fov_segment()
 
 void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::UniquePtr msg) 
 {
+    // Unitree G1 alternates full MID-360 clouds with one-point placeholder
+    // messages on the same topic.  Never enqueue placeholders as LiDAR scans:
+    // they corrupt scan/IMU synchronization and can destabilize the estimator.
+    const size_t raw_point_count =
+        static_cast<size_t>(msg->width) * static_cast<size_t>(msg->height);
+    static size_t rejected_placeholder_count = 0;
+    if (raw_point_count < 1000 || msg->data.size() < raw_point_count * msg->point_step)
+    {
+        rejected_placeholder_count++;
+        if (rejected_placeholder_count == 1 || rejected_placeholder_count % 50 == 0)
+        {
+            RCLCPP_WARN(rclcpp::get_logger("laser_mapping"),
+                "Dropped %zu G1 placeholder cloud(s); latest points=%zu",
+                rejected_placeholder_count, raw_point_count);
+        }
+        return;
+    }
+
     mtx_buffer.lock();
     scan_count ++;
     double cur_time = get_time_sec(msg->header.stamp);

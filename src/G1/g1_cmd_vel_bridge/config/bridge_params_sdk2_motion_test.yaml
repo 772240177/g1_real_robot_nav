@@ -1,0 +1,32 @@
+g1_cmd_vel_bridge:
+  ros__parameters:
+    cmd_vel_topic: "/cmd_vel"
+    emergency_stop_topic: "/emergency_stop"
+
+    # Stage 1D: SDK2 command path is available, but ROS motion authorization
+    # must always start false and be armed manually at the test site.
+    motion_backend: "sdk2"
+    sdk2_network_interface: ""
+    sdk2_domain_id: 0
+    sdk2_enable_init: true
+    sdk2_enable_commands: true
+    sdk2_client_timeout: 2.0
+    sdk2_command_api: "set_velocity"
+    sdk2_velocity_duration: 0.20
+
+    enable_motion: false
+    enable_lateral_motion: false
+
+    max_vx: 0.30
+    min_vx: -0.30
+    max_vy: 0.00
+    min_vy: 0.00
+    max_planar_speed: 0.30
+    max_wz: 0.20
+    min_wz: -0.20
+
+    cmd_timeout: 0.30
+    control_rate: 20.0
+
+    use_stop_move_on_timeout: true
+    print_debug: true

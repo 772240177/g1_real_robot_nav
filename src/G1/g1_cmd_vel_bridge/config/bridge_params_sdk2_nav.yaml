@@ -1,0 +1,37 @@
+g1_cmd_vel_bridge:
+  ros__parameters:
+    # Only twist_mux may publish this hardware-boundary topic.
+    cmd_vel_topic: "/cmd_vel_safe"
+    emergency_stop_topic: "/emergency_stop"
+
+    motion_backend: "sdk2"
+    # Required launch override; nav2_real.sh derives it from the route to G1.
+    sdk2_network_interface: ""
+    sdk2_domain_id: 0
+    sdk2_enable_init: true
+    sdk2_enable_commands: true
+    sdk2_client_timeout: 2.0
+    # Robot-side dead-man timeout: refreshed at 20 Hz, expires even if the VM,
+    # bridge process, or Ethernet link disappears before StopMove can be sent.
+    sdk2_command_api: "set_velocity"
+    sdk2_velocity_duration: 0.20
+
+    # Second authorization gate. It must always be false at startup.
+    enable_motion: false
+    # Start with differential-style Nav2 motion. Lateral stepping can be
+    # enabled only after a dedicated low-speed test and controller retuning.
+    enable_lateral_motion: false
+
+    # Hardware boundary: Nav2 normally commands 0.20 m/s, while this final
+    # guard permits at most 0.30 m/s for a deliberate operator override.
+    min_vx: -0.30
+    max_vx: 0.30
+    min_vy: 0.00
+    max_vy: 0.00
+    max_planar_speed: 0.30
+    min_wz: -0.20
+    max_wz: 0.20
+    cmd_timeout: 0.30
+    control_rate: 20.0
+    use_stop_move_on_timeout: true
+    print_debug: true

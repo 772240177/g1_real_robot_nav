@@ -14,6 +14,12 @@ install(DIRECTORY
   DESTINATION share/${PROJECT_NAME}
 )
 
+# odom TF 动态广播器
+install(PROGRAMS
+  me_nav2_bringup/odom_tf_broadcaster.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 # find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)

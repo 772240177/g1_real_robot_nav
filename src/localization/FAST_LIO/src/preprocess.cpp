@@ -1,5 +1,7 @@
 #include "preprocess.h"
 
+#include <algorithm>
+#include <limits>
 #include <pcl/common/common.h>
 
 #define RETURN0 0x00
@@ -314,13 +316,49 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::UniquePtr
   std::vector<float> time_last(N_SCANS, 0.0);  // last offset time
   /*****************************************************************/
 
-  if (pl_orig.points[plsize - 1].time > 0)
+  // Unitree G1 supplies signed per-point timestamps.  They are offsets within
+  // the scan, but are not guaranteed to start at zero.  Feeding a negative
+  // value to IMU deskew eventually constructs a negative rclcpp::Time and
+  // aborts FAST-LIO, so normalize every scan to [0, scan_duration].
+  float raw_time_min = std::numeric_limits<float>::infinity();
+  float raw_time_max = -std::numeric_limits<float>::infinity();
+  uint16_t ring_min = std::numeric_limits<uint16_t>::max();
+  uint16_t ring_max = 0;
+  for (const auto & point : pl_orig.points)
   {
-    given_offset_time = true;
+    if (std::isfinite(point.time))
+    {
+      raw_time_min = std::min(raw_time_min, point.time);
+      raw_time_max = std::max(raw_time_max, point.time);
+    }
+    ring_min = std::min(ring_min, point.ring);
+    ring_max = std::max(ring_max, point.ring);
   }
-  else
+  const float raw_time_span = raw_time_max - raw_time_min;
+  const float scan_duration_ms = raw_time_span * time_unit_scale;
+  const bool has_point_timestamps =
+    std::isfinite(raw_time_span) && raw_time_span > 1.0e-7f &&
+    scan_duration_ms > 0.01f && scan_duration_ms < 500.0f;
+  const bool synthesize_point_timestamps = !has_point_timestamps;
+  // The G1 relay currently reports time=5000 and ring=1 for every point.  A
+  // Mid-360 scan is non-repetitive, so the Velodyne yaw-based fallback is not
+  // valid.  Point order is acquisition order; spread it over the 10 Hz frame.
+  given_offset_time = true;
+  const float synthetic_scan_ms = 1000.0f / std::max(1, SCAN_RATE);
+
+  static bool printed_g1_layout = false;
+  if (!printed_g1_layout)
   {
-    given_offset_time = false;
+    std::cerr << "[PointXYZIRT] time=[" << raw_time_min << ", " << raw_time_max
+              << "] span_ms=" << scan_duration_ms
+              << " ring=[" << ring_min << ", " << ring_max
+              << "] normalized=" << has_point_timestamps
+              << " synthetic=" << synthesize_point_timestamps << std::endl;
+    printed_g1_layout = true;
+  }
+
+  if (!given_offset_time)
+  {
     double yaw_first = atan2(pl_orig.points[0].y, pl_orig.points[0].x) * 57.29578;
     double yaw_end = yaw_first;
     int layer_first = pl_orig.points[0].ring;
@@ -355,7 +393,9 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::UniquePtr
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature = pl_orig.points[i].time * time_unit_scale;  // units: ms
+      added_pt.curvature = synthesize_point_timestamps ?
+        synthetic_scan_ms * static_cast<float>(i) / std::max(1, plsize - 1) :
+        (pl_orig.points[i].time - raw_time_min) * time_unit_scale;  // units: ms
 
       if (!given_offset_time)
       {
@@ -426,12 +466,15 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::UniquePtr
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature =
-          pl_orig.points[i].time * time_unit_scale;  // curvature unit: ms // cout<<added_pt.curvature<<endl;
+      added_pt.curvature = synthesize_point_timestamps ?
+          synthetic_scan_ms * static_cast<float>(i) / std::max(1, plsize - 1) :
+          (pl_orig.points[i].time - raw_time_min) * time_unit_scale;  // curvature unit: ms
 
       if (!given_offset_time)
       {
         int layer = pl_orig.points[i].ring;
+        if (layer < 0 || layer >= N_SCANS)
+          continue;
         double yaw_angle = atan2(added_pt.y, added_pt.x) * 57.2957;
 
         if (is_first[layer])
@@ -464,11 +507,23 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::UniquePtr
 
       if (i % point_filter_num == 0)
       {
-        if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z > (blind * blind))
+        if (!std::isfinite(added_pt.x) || !std::isfinite(added_pt.y) ||
+            !std::isfinite(added_pt.z) || !std::isfinite(added_pt.curvature))
+          continue;
+        const float range_sq =
+          added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z;
+        if (range_sq > (blind * blind) && range_sq <= 100.0f * 100.0f)
         {
           pl_surf.points.push_back(added_pt);
         }
       }
+    }
+    if (given_offset_time)
+    {
+      std::sort(pl_surf.points.begin(), pl_surf.points.end(),
+        [](const PointType & lhs, const PointType & rhs) {
+          return lhs.curvature < rhs.curvature;
+        });
     }
   }
 }
@@ -483,7 +538,12 @@ void Preprocess::mid360_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &
   pcl::fromROSMsg(*msg, pl_orig);
   int plsize = pl_orig.points.size();
   if (plsize == 0)
+  {
+    std::cerr << "[mid360_handler] ERROR: fromROSMsg produced 0 points! "
+              << "Check if input PointCloud2 fields match LivoxPointXyzrtl."
+              << std::endl;
     return;
+  }
   pl_surf.reserve(plsize);
 
   /*** These variables only works when no point timestamps given ***/
@@ -520,6 +580,7 @@ void Preprocess::mid360_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &
     added_pt.curvature = 0.;
 
     int layer = pl_orig.points[i].line;
+    if (layer >= N_SCANS) continue;
     double yaw_angle = atan2(added_pt.y, added_pt.x) * 57.2957;
 
     if (is_first[layer])
@@ -554,6 +615,13 @@ void Preprocess::mid360_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &
       pl_surf.push_back(std::move(added_pt));
     }
   }
+  if (pl_surf.size() <= 1 && plsize > 0)
+  {
+    std::cerr << "[mid360_handler] WARN: input " << plsize << " points -> output "
+              << pl_surf.size() << " points. N_SCANS=" << N_SCANS
+              << ", blind=" << blind
+              << ". Check if lidar scan pattern matches MID360." << std::endl;
+  }
 }
 
 void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &msg)
@@ -568,6 +636,12 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::UniquePtr 
   if (plsize == 0)
     return;
   pl_surf.reserve(plsize);
+
+  // The MID-360's useful range is well below 100 m.  The G1 relay can
+  // occasionally contain finite, but physically impossible, coordinates.
+  // Letting one of those points reach VoxelGrid/iKD-Tree overflows its integer
+  // voxel index and can send the pose (and the downstream 2D map) to infinity.
+  constexpr float max_valid_range_sq = 100.0f * 100.0f;
 
   for(uint i = 0; i < plsize; ++i)
   {
@@ -586,7 +660,9 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::UniquePtr 
     if (!std::isfinite(added_pt.x) || !std::isfinite(added_pt.y) || !std::isfinite(added_pt.z))
       continue;
 
-    if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z > (blind * blind))
+    const float range_sq =
+      added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z;
+    if (range_sq > (blind * blind) && range_sq <= max_valid_range_sq)
     {
       pl_surf.push_back(std::move(added_pt));
     }

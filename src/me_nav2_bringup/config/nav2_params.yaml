@@ -7,21 +7,22 @@
 # 行为树导航配置
 bt_navigator:
   ros__parameters:
-    use_sim_time: True
+    use_sim_time: False
     global_frame: map                  # BT导航器所使用的全局坐标系
-    robot_base_frame: base_footprint   # 机器人基座坐标系
-    odom_topic: /odom                  # 里程计话题名称
-    default_bt_xml_filename: "navigate_to_pose_w_replanning_and_recovery.xml" # 默认加载的行为树XML文件
+    robot_base_frame: base_link
+    odom_topic: /odom_2d
+    # First real-robot deployment: no autonomous spin/back-up recovery actions.
+    default_nav_to_pose_bt_xml: "/opt/ros/humble/share/nav2_bt_navigator/behavior_trees/navigate_w_replanning_only_if_path_becomes_invalid.xml"
     # 加载BT所需要用到的各种动作和条件插件库
 
 
 # 局部规划器
 controller_server:
   ros__parameters:
-    use_sim_time: True
+    use_sim_time: False
     controller_frequency: 20.0        # 控制器运行的频率（Hz），即向底盘发cmd_vel的频率
     min_x_velocity_threshold: 0.001   # X方向最小速度阈值（避免极小值导致电机抖动）
-    min_y_velocity_threshold: 0.5
+    min_y_velocity_threshold: 0.001
     min_theta_velocity_threshold: 0.001
     failure_tolerance: 0.3            # 允许控制器规划失败的时间（秒），超过此时间上报失败给BT
     progress_checker_plugin: "progress_checker" # 进度检查器插件，用于判断机器人是否“卡住”
@@ -38,27 +39,29 @@ controller_server:
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.035         # 到达目标的XY坐标允许误差（米）
+      xy_goal_tolerance: 0.15
       yaw_goal_tolerance: 0.1745       # 10度 到达目标的角度允许误差（弧度）
 
     # 局部控制器(DWB)配置
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: True
-      min_vel_x: -0.26                  # 最小线速度（不支持倒车设为0，支持可设为负）
-      min_vel_y: 0.0                  # Y方向速度（差速车为0）
-      max_vel_x: 0.26                  # 最大X线速度（m/s）
+      # G1 正常导航速度为 0.20 m/s；硬件桥另设 0.30 m/s 最终上限。
+      # 加速度保持较小，避免瞬间大加速让 G1 后仰。
+      min_vel_x: -0.2
+      min_vel_y: 0.0
+      max_vel_x: 0.2
       max_vel_y: 0.0
-      max_vel_theta: 1.0              # 最大角速度（rad/s）
-      min_speed_xy: 0.0               # XY平面的最小合速度
-      max_speed_xy: 0.26               # 必须与 max_vel_x 同步放大
+      max_vel_theta: 0.2              # 角速度从 1.0 降到 0.4, 防瞬间甩腰
+      min_speed_xy: 0.0
+      max_speed_xy: 0.2
       min_speed_theta: 0.0
-      acc_lim_x: 2.5                  # X方向最大加速度 (m/s^2)
-      acc_lim_y: 2.5 
-      acc_lim_theta: 3.2              # 最大角加速度 (rad/s^2)
-      decel_lim_x: -2.5               # 最大减速度
-      decel_lim_y: -2.5 
-      decel_lim_theta: -3.2
+      acc_lim_x: 0.2                  # 2.5→0.2, 防后仰摔
+      acc_lim_y: 0.0
+      acc_lim_theta: 0.3              # 3.2→0.3, 防甩腰
+      decel_lim_x: -0.2               # -2.5→-0.2, 平滑减速
+      decel_lim_y: 0.0
+      decel_lim_theta: -0.3
       vx_samples: 20                  # 前向速度采样数量
       vy_samples: 1                   # Y向速度采样数量（差速车设1即可）
       vtheta_samples: 20              # 旋转速度采样数量
@@ -80,14 +83,15 @@ local_costmap:
     ros__parameters:
       update_frequency: 20.0          # 20Hz 刷新，告别残留拖影
       publish_frequency: 10.0         # 对应提高可视化发布频率
-      global_frame: odom              # 保持 odom 保证局部里程计平滑
-      robot_base_frame: base_footprint
-      use_sim_time: True
+      global_frame: odom_2d
+      robot_base_frame: base_link
+      use_sim_time: False
       rolling_window: true
       width: 6                        # 保持 5x5 米的开阔局部窗口
       height: 6
       resolution: 0.05    # 分辨率为5cm
-      footprint: "[ [0.14, 0.14], [0.14, -0.14], [-0.14, -0.14], [-0.14, 0.14] ]"
+      # G1 官方站立宽度约 0.45 m；预留步态摆动余量，不能继续按 0.28 m 小车处理。
+      footprint: "[ [0.20, 0.25], [0.20, -0.25], [-0.20, -0.25], [-0.20, 0.25] ]"
       plugins: ["obstacle_layer", "inflation_layer"] # 彻底采用纯平面层接2D scan
       footprint_clearing_enabled: true    # 开启局部地图轮廓清理
       combination_method: 1
@@ -122,9 +126,9 @@ global_costmap:
       update_frequency: 5.0           # 全局5Hz
       publish_frequency: 2.0
       global_frame: map
-      robot_base_frame: base_footprint
-      use_sim_time: True
-      footprint: "[ [0.14, 0.14], [0.14, -0.14], [-0.14, -0.14], [-0.14, 0.14] ]"
+      robot_base_frame: base_link
+      use_sim_time: False
+      footprint: "[ [0.20, 0.25], [0.20, -0.25], [-0.20, -0.25], [-0.20, 0.25] ]"
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -159,26 +163,27 @@ global_costmap:
 # 静态地图服务器配置
 map_server:
   ros__parameters:
-    use_sim_time: True
-    yaml_filename: "/home/ai102/Lidar_nav2_ws/src/me_nav2_bringup/map/test_map.yaml"
+    use_sim_time: False
+    yaml_filename: "/home/flh22/Lidar_nav2_ws/src/me_nav2_bringup/map/map1/test_map.yaml"
+    topic_name: "/map"
 
 # 全局规划服务器
 planner_server:
   ros__parameters:
     expected_planner_frequency: 20.0  # 全局规划器被期望的运行频率
-    use_sim_time: True
+    use_sim_time: False
     planner_plugins: ["GridBased"]    # 加载规划器插件
     
     GridBased:
-      plugin: "nav2_navfn_planner::NavfnPlanner" # 使用最稳定经典的Navfn算法（支持A*和Dijkstra）
+      plugin: "nav2_navfn_planner/NavfnPlanner" # Humble pluginlib 名称
       tolerance: 0.5                  # 终点容忍距离，如果终点在障碍物内，允许规划到距离它0.5米的位置
       use_astar: false                # False表示使用 Dijkstra 算法；True表示使用 A* 算法
-      allow_unknown: true             # 是否允许路径穿过未知区域
+      allow_unknown: false            # 禁止规划到保存地图之外的未知区域
 
 # 路径平滑服务器
 smoother_server:
   ros__parameters:
-    use_sim_time: True
+    use_sim_time: False
     smoother_plugins: ["SimpleSmoother"]
     SimpleSmoother:
       plugin: "nav2_smoother::SimpleSmoother" # 基于数学曲线的简单平滑器
@@ -195,23 +200,23 @@ behavior_server:
     behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"] # 注册行为插件
     
     spin: # 原地旋转行为配置
-      plugin: "nav2_behaviors::Spin"
+      plugin: "nav2_behaviors/Spin"
     backup: # 倒车行为配置
-      plugin: "nav2_behaviors::BackUp"
+      plugin: "nav2_behaviors/BackUp"
     drive_on_heading: # 沿当前朝向直行行为
-      plugin: "nav2_behaviors::DriveOnHeading"
+      plugin: "nav2_behaviors/DriveOnHeading"
     wait: # 原地等待行为
-      plugin: "nav2_behaviors::Wait"
+      plugin: "nav2_behaviors/Wait"
       
     # 行为的具体参数调整
-    local_frame: odom
+    local_frame: odom_2d
     global_frame: map
-    robot_base_frame: base_footprint
+    robot_base_frame: base_link
     transform_tolerance: 0.1
     simulate_ahead_time: 2.0          # 行为执行前，预测碰撞的安全时间限制
-    max_rotational_vel: 1.0
-    min_rotational_vel: 0.4
-    rotational_acc_lim: 3.2
+    max_rotational_vel: 0.2
+    min_rotational_vel: 0.1
+    rotational_acc_lim: 0.3
 
 # 航点跟随器配置
 waypoint_follower:
@@ -226,25 +231,26 @@ waypoint_follower:
 # 速度平滑器配置
 velocity_smoother:
   ros__parameters:
-    use_sim_time: True
+    use_sim_time: False
     smoothing_frequency: 20.0         # 平滑计算频率
     scale_velocities: False           # 如果超出物理极限，是否等比例缩小XY速度以保持原本运动轨迹的弧度
     feedback: "OPEN_LOOP"             # "OPEN_LOOP" (使用最后发出的指令计算) 或 "CLOSED_LOOP" (通过odom话题读取底盘真实速度计算)
-    max_velocity: [0.26, 0.0, 1.0]     # 这里的 vx 也必须同步放大
-    min_velocity: [-0.26, 0.0, -1.0]  # 各维度的最小速度
-    max_accel: [2.5, 0.0, 3.2]        # 各维度的最大加速度
-    max_decel: [-2.5, -0.0, -3.2]      # 各维度的最大减速度（负数）
-    odom_topic: "odom"                # 仅在 CLOSED_LOOP 时使用
+    # Nav2 正常巡航保持 0.20 m/s；桥节点的硬件绝对上限为 0.30 m/s。
+    max_velocity: [0.2, 0.0, 0.2]
+    min_velocity: [-0.2, 0.0, -0.2]
+    max_accel: [0.2, 0.0, 0.3]
+    max_decel: [-0.2, 0.0, -0.3]
+    odom_topic: "/odom_2d"
     odom_duration: 0.1                # 用于缓冲里程计数据的时长
 
 collision_monitor:
   ros__parameters:
-    base_frame_id: "base_footprint"
-    odom_frame_id: "odom"
-    cmd_vel_in_topic: "cmd_vel_smoothed"
-    cmd_vel_out_topic: "cmd_vel"
+    base_frame_id: "base_link"
+    odom_frame_id: "odom_2d"
+    cmd_vel_in_topic: "/cmd_vel"
+    cmd_vel_out_topic: "/cmd_vel_collision"
     transform_tolerance: 0.2
-    source_timeout: 1.0
+    source_timeout: 0.5
     base_shift_correction: True
     stop_pub_timeout: 2.0
     polygons: ["FootprintApproach"]
@@ -254,26 +260,27 @@ collision_monitor:
       footprint_topic: "/local_costmap/published_footprint"
       time_before_collision: 1.2
       simulation_time_step: 0.1
-      min_points: 6
-      visualize: False
-      enabled: False
+      max_points: 5
+      visualize: True
+      polygon_pub_topic: "footprint_approach"
+      enabled: True
     observation_sources: ["scan"]
     scan:
       type: "scan"
       topic: "scan"
       min_height: 0.15
       max_height: 2.0
-      enabled: False
+      enabled: True
 
 amcl:
   ros__parameters:
-    use_sim_time: True
+    use_sim_time: False
     alpha1: 0.2
     alpha2: 0.2
     alpha3: 0.2
     alpha4: 0.2
     alpha5: 0.2
-    base_frame_id: "base_footprint"
+    base_frame_id: "base_link"
     beam_skip_distance: 0.5
     beam_skip_error_threshold: 0.9
     beam_skip_threshold: 0.3
@@ -287,7 +294,7 @@ amcl:
     max_beams: 60
     max_particles: 2000
     min_particles: 500
-    odom_frame_id: "odom"
+    odom_frame_id: "odom_2d"
     pf_err: 0.05
     pf_z: 0.99
     recovery_alpha_fast: 0.0
@@ -306,9 +313,15 @@ amcl:
     z_short: 0.05
     scan_topic: /scan
     map_topic: /map
-    set_initial_pose: true
+    # Real navigation must receive an explicit RViz 2D Pose Estimate.  Never
+    # assume that the robot starts at map (0, 0, 0).
+    set_initial_pose: false
     always_reset_initial_pose: false
-    initial_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
     scan:
       type: "scan"
       topic: "scan"
@@ -341,11 +354,11 @@ docking_server:
     undock_linear_tolerance: 0.05
     undock_angular_tolerance: 0.1
     max_retries: 3
-    base_frame: "base_footprint"
-    fixed_frame: "odom"
+    base_frame: "base_link"
+    fixed_frame: "odom_2d"
     dock_plugins: ["simple_charging_dock"]
     simple_charging_dock:
       plugin: "opennav_docking::SimpleChargingDock"
       docking_threshold: 0.05
       staging_x_offset: -0.7
-    use_sim_time: True
+    use_sim_time: False

@@ -1,0 +1,29 @@
+g1_cmd_vel_bridge:
+  ros__parameters:
+    cmd_vel_topic: "/cmd_vel"
+    emergency_stop_topic: "/emergency_stop"
+
+    # Stage 1C permits SDK2 transport/client initialization only.
+    motion_backend: "sdk2"
+    sdk2_network_interface: ""
+    sdk2_domain_id: 0
+    sdk2_enable_init: true
+    sdk2_enable_commands: false
+    sdk2_client_timeout: 2.0
+
+    enable_motion: false
+    enable_lateral_motion: false
+
+    max_vx: 0.10
+    min_vx: -0.05
+    max_vy: 0.00
+    min_vy: 0.00
+    max_planar_speed: 0.10
+    max_wz: 0.20
+    min_wz: -0.20
+
+    cmd_timeout: 0.5
+    control_rate: 20.0
+
+    use_stop_move_on_timeout: true
+    print_debug: true

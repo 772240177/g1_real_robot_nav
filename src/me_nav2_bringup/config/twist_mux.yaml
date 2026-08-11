@@ -1,0 +1,17 @@
+# twist_mux 优先级仲裁 — G1 安全生命线
+# 手柄遥控 > Nav2, 合并后输出到 /cmd_vel_safe (G1 bridge 监听)
+
+twist_mux:
+  ros__parameters:
+    topics:
+      # 手柄/键盘遥控 — 最高优先级, 按了就接管
+      teleop:
+        topic   : /teleop_cmd_vel
+        timeout : 0.5
+        priority: 100
+
+      # Nav2 smoother -> /cmd_vel -> collision_monitor -> /cmd_vel_collision.
+      nav:
+        topic   : /cmd_vel_collision
+        timeout : 0.5
+        priority: 10
