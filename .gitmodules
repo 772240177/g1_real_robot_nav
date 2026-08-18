@@ -1,3 +1,6 @@
 [submodule "src/G1/unitree_sdk2"]
 	path = src/G1/unitree_sdk2
 	url = https://github.com/unitreerobotics/unitree_sdk2.git
+[submodule "src/unitree_sdk2_python"]
+	path = src/unitree_sdk2_python
+	url = https://github.com/unitreerobotics/unitree_sdk2_python.git

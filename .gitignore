@@ -3,6 +3,7 @@ build/
 install/
 log/
 __pycache__/
+*.py[cod]
 *.o
 # *.so
 
@@ -18,6 +19,10 @@ __pycache__/
 CLAUDE.md
 *.pcd
 logs/
+diagnostics/
+build.before_home_rebuild_*/
+install.before_home_rebuild_*/
+log.before_home_rebuild_*/
 
 # 本地试验副本与备份，不作为真实启动入口
 *.bak
