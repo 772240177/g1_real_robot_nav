@@ -31,16 +31,19 @@ controller_server:
 
     # 进度检查器配置
     progress_checker:
-      plugin: "nav2_controller::SimpleProgressChecker"
-      required_movement_radius: 0.5   # 机器人必须在这个时间内移动的半径（米）
-      movement_time_allowance: 10.0   # 允许不移动的最长时间（秒），10秒内没移出0.5米算作卡住
+      # G1 到达目标位置后需要原地转向。SimpleProgressChecker
+      # 只检查平移，会把正常转向误判为卡住。
+      plugin: "nav2_controller::PoseProgressChecker"
+      required_movement_radius: 0.10
+      required_movement_angle: 0.05
+      movement_time_allowance: 20.0
 
     # 目标到达检查器配置
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.15
-      yaw_goal_tolerance: 0.1745       # 10度 到达目标的角度允许误差（弧度）
+      yaw_goal_tolerance: 0.10      # 约5.7度；终点朝向允许误差（弧度）
 
     # 局部控制器(DWB)配置
     FollowPath:
@@ -49,29 +52,29 @@ controller_server:
       # G1 正常导航速度为 0.20 m/s；硬件桥另设 0.30 m/s 最终上限。
       # 加速度保持较小，避免瞬间大加速让 G1 后仰。
       min_vel_x: -0.2
-      min_vel_y: 0.0
+      min_vel_y: -0.2               # G1 支持低速横移，用于先侧移再绕过近障碍
       max_vel_x: 0.2
-      max_vel_y: 0.0
+      max_vel_y: 0.2
       max_vel_theta: 0.2              # 角速度从 1.0 降到 0.4, 防瞬间甩腰
       min_speed_xy: 0.0
       max_speed_xy: 0.2
       min_speed_theta: 0.0
       acc_lim_x: 0.2                  # 2.5→0.2, 防后仰摔
-      acc_lim_y: 0.0
+      acc_lim_y: 0.15                # 横移缓慢起步，减少人形步态摇晃
       acc_lim_theta: 0.3              # 3.2→0.3, 防甩腰
       decel_lim_x: -0.2               # -2.5→-0.2, 平滑减速
-      decel_lim_y: 0.0
+      decel_lim_y: -0.15
       decel_lim_theta: -0.3
       vx_samples: 20                  # 前向速度采样数量
-      vy_samples: 1                   # Y向速度采样数量（差速车设1即可）
+      vy_samples: 15                  # 采样左右横移轨迹
       vtheta_samples: 20              # 旋转速度采样数量
-      sim_time: 1.7                   # 预测未来轨迹的时长（秒）
+      sim_time: 2.5                   # 0.2m/s 时向前预测约0.5m，提前绕开近障碍
       # DWB评价函数（Critics），用于给采样出的轨迹打分，分数越低越好
       critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 2.0         # 降低障碍物恐惧(原5.0太保守)
-      PathAlign.scale: 16.0           # 轨迹与全局路径对齐的权重
+      BaseObstacle.scale: 8.0         # 提高动态障碍轨迹的惩罚，优先保持安全间距
+      PathAlign.scale: 12.0           # 允许局部轨迹为绕障适度偏离全局路径
       GoalAlign.scale: 16.0           # 机器人朝向对准目标的权重
-      PathDist.scale: 32.0            # 轨迹贴合全局路径的权重
+      PathDist.scale: 24.0            # 降低贴线权重，避免障碍前仍强行追随原路径
       GoalDist.scale: 24.0            # 轨迹接近目标的权重
       RotateToGoal.scale: 32.0        # 到达目标点附近时允许原地旋转对齐的权重
 
@@ -85,13 +88,14 @@ local_costmap:
       publish_frequency: 10.0         # 对应提高可视化发布频率
       global_frame: odom_2d
       robot_base_frame: base_link
+      transform_tolerance: 0.3
       use_sim_time: False
       rolling_window: true
       width: 6                        # 保持 5x5 米的开阔局部窗口
       height: 6
       resolution: 0.05    # 分辨率为5cm
-      # G1 官方站立宽度约 0.45 m；预留步态摆动余量，不能继续按 0.28 m 小车处理。
-      footprint: "[ [0.20, 0.25], [0.20, -0.25], [-0.20, -0.25], [-0.20, 0.25] ]"
+      # 覆盖躯干与保守的步态摆动范围；后续应按实测最大扫掠范围校准。
+      footprint: "[ [0.30, 0.33], [0.30, -0.33], [-0.30, -0.33], [-0.30, 0.33] ]"
       plugins: ["obstacle_layer", "inflation_layer"] # 彻底采用纯平面层接2D scan
       footprint_clearing_enabled: true    # 开启局部地图轮廓清理
       combination_method: 1
@@ -109,15 +113,15 @@ local_costmap:
           min_obstacle_height: 0.0
           clearing: True  # 清除旧障碍物
           marking: True   # 标记新障碍物
-          obstacle_range: 2.5         # 障碍物插入距离
+          obstacle_range: 4.0         # 提前把前方障碍加入局部规划
           raytrace_range: 20.0        # 大幅放宽光线追踪距离，保证远处空旷时也能拉出长射线
           inf_is_valid: true          # 致命关键：必须将 inf 视为有效空旷数据触发清除
 
       # 膨胀层
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 40.0     # 暴力拉高, 紫色断崖式收缩
-        inflation_radius: 0.30        # 最大膨胀半径砍半
+        cost_scaling_factor: 8.0      # 平缓衰减，避免路径紧贴障碍
+        inflation_radius: 0.30        # 为人形步态和制动保留安全缓冲
 
 # 全局代价地图
 global_costmap:
@@ -127,8 +131,9 @@ global_costmap:
       publish_frequency: 2.0
       global_frame: map
       robot_base_frame: base_link
+      transform_tolerance: 0.3
       use_sim_time: False
-      footprint: "[ [0.20, 0.25], [0.20, -0.25], [-0.20, -0.25], [-0.20, 0.25] ]"
+      footprint: "[ [0.30, 0.33], [0.30, -0.33], [-0.30, -0.33], [-0.30, 0.33] ]"
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -157,7 +162,7 @@ global_costmap:
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 40.0       # 与局部保持一致
+        cost_scaling_factor: 8.0        # 与局部保持一致
         inflation_radius: 0.30
 
 # 静态地图服务器配置
@@ -236,10 +241,10 @@ velocity_smoother:
     scale_velocities: False           # 如果超出物理极限，是否等比例缩小XY速度以保持原本运动轨迹的弧度
     feedback: "OPEN_LOOP"             # "OPEN_LOOP" (使用最后发出的指令计算) 或 "CLOSED_LOOP" (通过odom话题读取底盘真实速度计算)
     # Nav2 正常巡航保持 0.20 m/s；桥节点的硬件绝对上限为 0.30 m/s。
-    max_velocity: [0.2, 0.0, 0.2]
-    min_velocity: [-0.2, 0.0, -0.2]
-    max_accel: [0.2, 0.0, 0.3]
-    max_decel: [-0.2, 0.0, -0.3]
+    max_velocity: [0.2, 0.1, 0.2]
+    min_velocity: [-0.2, -0.1, -0.2]
+    max_accel: [0.2, 0.15, 0.3]
+    max_decel: [-0.2, -0.15, -0.3]
     odom_topic: "/odom_2d"
     odom_duration: 0.1                # 用于缓冲里程计数据的时长
 
@@ -247,7 +252,7 @@ collision_monitor:
   ros__parameters:
     base_frame_id: "base_link"
     odom_frame_id: "odom_2d"
-    cmd_vel_in_topic: "/cmd_vel"
+    cmd_vel_in_topic: "/cmd_vel_selected"
     cmd_vel_out_topic: "/cmd_vel_collision"
     transform_tolerance: 0.2
     source_timeout: 0.5
@@ -258,9 +263,9 @@ collision_monitor:
       type: "polygon"
       action_type: "approach"
       footprint_topic: "/local_costmap/published_footprint"
-      time_before_collision: 1.2
+      time_before_collision: 2.5
       simulation_time_step: 0.1
-      max_points: 5
+      max_points: 3
       visualize: True
       polygon_pub_topic: "footprint_approach"
       enabled: True
@@ -275,11 +280,14 @@ collision_monitor:
 amcl:
   ros__parameters:
     use_sim_time: False
-    alpha1: 0.2
-    alpha2: 0.2
-    alpha3: 0.2
-    alpha4: 0.2
-    alpha5: 0.2
+    # FAST-LIO is much more precise than wheel odometry. Large 0.2 motion
+    # noise values spread the particle cloud by roughly half a metre as soon
+    # as the walking platform moves.
+    alpha1: 0.05
+    alpha2: 0.05
+    alpha3: 0.05
+    alpha4: 0.05
+    alpha5: 0.05
     base_frame_id: "base_link"
     beam_skip_distance: 0.5
     beam_skip_error_threshold: 0.9
@@ -287,12 +295,12 @@ amcl:
     do_beamskip: false
     global_frame_id: "map"
     lambda_short: 0.1
-    laser_likelihood_max_dist: 2.0
-    laser_max_range: 100.0
+    laser_likelihood_max_dist: 1.0
+    laser_max_range: 30.0
     laser_min_range: -1.0
     laser_model_type: "nav2_amcl::LikelihoodFieldModel"
-    max_beams: 60
-    max_particles: 2000
+    max_beams: 120
+    max_particles: 3000
     min_particles: 500
     odom_frame_id: "odom_2d"
     pf_err: 0.05
@@ -300,16 +308,20 @@ amcl:
     recovery_alpha_fast: 0.0
     recovery_alpha_slow: 0.0
     resample_interval: 1
-    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    # G1's measured motion contains lateral gait displacement and handheld
+    # commands may also be holonomic; a differential-drive model is invalid.
+    robot_model_type: "nav2_amcl::OmniMotionModel"
     save_pose_rate: 0.5
-    sigma_hit: 0.2
+    sigma_hit: 0.15
     tf_broadcast: true
     transform_tolerance: 1.0
-    update_min_a: 0.2
-    update_min_d: 0.25
-    z_hit: 0.5
+    # Track the walking platform continuously. The previous 0.25 m / 0.2 rad
+    # thresholds let odometry drift visibly before each map correction.
+    update_min_a: 0.05
+    update_min_d: 0.05
+    z_hit: 0.8
     z_max: 0.05
-    z_rand: 0.5
+    z_rand: 0.2
     z_short: 0.05
     scan_topic: /scan
     map_topic: /map
@@ -322,28 +334,6 @@ amcl:
       y: 0.0
       z: 0.0
       yaw: 0.0
-    scan:
-      type: "scan"
-      topic: "scan"
-      min_height: 0.05
-      max_height: 0.5
-      transform_tolerance: 0.5
-    polygons: ["PolygonStop"]
-    PolygonStop:
-      type: "polygon"
-      points:
-        - 0.25
-        - 0.25
-        - 0.25
-        - -0.25
-        - -0.25
-        - -0.25
-        - -0.25
-        - 0.25
-      action_type: "stop"
-      min_points: 2
-      visualize: False
-      enabled: False
 
 docking_server:
   ros__parameters:

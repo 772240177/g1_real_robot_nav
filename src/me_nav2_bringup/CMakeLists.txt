@@ -17,6 +17,11 @@ install(DIRECTORY
 # odom TF 动态广播器
 install(PROGRAMS
   me_nav2_bringup/odom_tf_broadcaster.py
+  me_nav2_bringup/app_motion_services.py
+  me_nav2_bringup/app_nav_gateway.py
+  me_nav2_bringup/guard_navi_receiver.py
+  me_nav2_bringup/pad_cmd_selector.py
+  me_nav2_bringup/web_map_republisher.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

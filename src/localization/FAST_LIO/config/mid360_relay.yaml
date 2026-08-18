@@ -1,10 +1,12 @@
 /**:
     ros__parameters:
         feature_extract_enable: false
+        # G1 relay exposes a valid per-point nanosecond offset for every point.
+        # Keep all usable points; map voxel filtering happens downstream.
         point_filter_num: 1
         max_iteration: 3
-        filter_size_surf: 0.2
-        filter_size_map: 0.2
+        filter_size_surf: 0.3
+        filter_size_map: 0.3
         cube_side_length: 1000.0
         runtime_pos_log_enable: false
         map_file_path: "./test.pcd"
@@ -17,9 +19,12 @@
                                         # This param will take effect no matter what time_sync_en is. So if the time offset is not known exactly, please set as 0.0
 
         preprocess:
-            # G1 的 time=5000、ring=1 对所有点均为常数，不能当作逐点时间。
-            # 过滤占位帧后使用通用 XYZ/I 路径，避免错误的 Velodyne 去畸变。
-            lidar_type: 5
+            # The relay's PointCloud2 layout is exactly XYZ + intensity +
+            # uint16 ring + float32 time. Measured point offsets span
+            # 5,000..100,320,000 ns in each 10 Hz frame. Use the timestamp-aware
+            # PointXYZIRT parser (VELO16 enum); the actual sensor remains a
+            # MID-360 and no spinning-lidar yaw model is used when time exists.
+            lidar_type: 2
             scan_line:  4
             blind: 0.5
             timestamp_unit: 3
@@ -32,7 +37,11 @@
             b_gyr_cov: 0.0001
             fov_degree:    360.0
             det_range:     100.0
-            extrinsic_est_en:  true      # true: enable the online estimation of IMU-LiDAR extrinsic
+            # The G1 relay cloud has no usable per-point time. Online
+            # extrinsic estimation can absorb walking/body-sway distortion and
+            # make odometry drift after motion, so keep the measured mounting
+            # transform fixed during navigation.
+            extrinsic_est_en:  false
             extrinsic_T: [ -0.011, -0.02329, 0.04412 ]
             extrinsic_R: [ 1., 0., 0.,
                             0., 1., 0.,

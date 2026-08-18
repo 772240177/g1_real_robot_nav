@@ -340,9 +340,10 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::UniquePtr
     std::isfinite(raw_time_span) && raw_time_span > 1.0e-7f &&
     scan_duration_ms > 0.01f && scan_duration_ms < 500.0f;
   const bool synthesize_point_timestamps = !has_point_timestamps;
-  // The G1 relay currently reports time=5000 and ring=1 for every point.  A
+  // The G1 relay normally provides nanosecond offsets for every point. A
   // Mid-360 scan is non-repetitive, so the Velodyne yaw-based fallback is not
-  // valid.  Point order is acquisition order; spread it over the 10 Hz frame.
+  // valid. If a legacy relay loses those offsets, point order is acquisition
+  // order; spread it over the 10 Hz frame instead.
   given_offset_time = true;
   const float synthetic_scan_ms = 1000.0f / std::max(1, SCAN_RATE);
 

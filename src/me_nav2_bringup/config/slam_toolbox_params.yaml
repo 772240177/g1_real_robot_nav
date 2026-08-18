@@ -23,9 +23,9 @@ slam_toolbox:
     transform_publish_period: 0.02
     map_update_interval: 0.5
     resolution: 0.05
-    # 必须略大于 LaserScan 的 0.55；否则 slam_toolbox 会警告参数要求的
+    # 必须略大于 LaserScan 的 0.30；否则 slam_toolbox 会警告参数要求的
     # 近距离超出了该 LaserScan 的能力（float32 边界也会触发）。
-    min_laser_range: 0.56
+    min_laser_range: 0.31
     max_laser_range: 30.0
     minimum_time_interval: 0.2
     transform_timeout: 0.2
@@ -33,9 +33,9 @@ slam_toolbox:
     stack_size_to_use: 40000000
     enable_interactive_mode: true
 
-    # 先完全使用 FAST-LIO 平面里程计，避免2D匹配反向扭曲3D轨迹。
-    # 水平scan验证稳定后才考虑重新启用扫描匹配。
-    use_scan_matching: false
+    # Per-point IMU deskew is verified before this node starts. Use the 2D scan
+    # matcher to correct residual walking-platform odometry error.
+    use_scan_matching: true
     use_scan_barycenter: true
     minimum_travel_distance: 0.1
     minimum_travel_heading: 0.1
@@ -44,7 +44,7 @@ slam_toolbox:
     link_match_minimum_response_fine: 0.1
     link_scan_maximum_distance: 1.5
     loop_search_maximum_distance: 3.0
-    do_loop_closing: false
+    do_loop_closing: true
 
     # Correlation Parameters
     correlation_search_space_dimension: 0.5

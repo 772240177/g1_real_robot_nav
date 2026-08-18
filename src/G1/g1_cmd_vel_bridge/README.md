@@ -140,19 +140,30 @@ launch/g1_cmd_vel_bridge_sdk2_motion_test.launch.py
 
 ## Nav2 速度对应（Stage 4C）
 
-Nav2 不直接连接运动桥。当前固定链路为：
+Nav2 不绕过碰撞监控直接连接运动桥。当前固定链路为：
 
 ```text
-/g1/nav/cmd_vel_dryrun
-  -> g1_nav_cmd_vel_guard
+/cmd_vel_nav
+  -> velocity_smoother
   -> /cmd_vel
+  -> pad_cmd_selector
+  -> /cmd_vel_selected
+  -> collision_monitor
+  -> /cmd_vel_collision
   -> g1_cmd_vel_bridge
   -> Unitree SDK2
 ```
 
+Pad 也进入同一个 `pad_cmd_selector`，导航运行时仍经过 `collision_monitor`；导航停止时，
+选择节点只把有300 ms看门狗的Pad低速指令送到同一个运动桥。该链路不启动 `twist_mux`，
+也不接入 `/teleop_cmd_vel`。G1 原装手柄位于 ROS 之外；
+执行 `scripts/emergency_stop.sh` 会先尽力撤销 `enable_motion`，随后关闭 bridge 进程；
+它不向原装手柄发布控制指令。恢复ROS运动必须重新运行
+`scripts/motion_bridge_real.sh`；Nav2 可独立启动或停止。
+
 使用 `config/bridge_params_sdk2_nav.yaml` 时，bridge 以 `enable_motion=false` 启动，
-并在硬件边界再次限制 `vx=[-0.30, 0.30]`、`vy=[-0.20, 0.20]`、
-平移合速度不超过 `0.30 m/s`、`wz=[-0.30, 0.30]`。组合入口：
+并在硬件边界再次限制 `vx=[-0.30, 0.30]`、`vy=0`、
+平移合速度不超过 `0.30 m/s`、`wz=[-0.20, 0.20]`。组合入口：
 
 ```bash
 bash sh_1/start_nav_motion_interface_disarmed.sh

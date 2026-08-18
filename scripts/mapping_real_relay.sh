@@ -54,13 +54,19 @@ echo "[1] FAST-LIO..."
 ros2 launch fast_lio mapping.launch.py config_file:=mid360_relay.yaml rviz:=false > logs/fast_lio.log 2>&1 &
 PIDS+=("$!")
 sleep 10
+if ! grep -q 'normalized=1 synthetic=0' logs/fast_lio.log; then
+    echo "错误: FAST-LIO 未确认使用真实逐点时间，拒绝继续建图" >&2
+    echo "请检查 logs/fast_lio.log 中的 PointXYZIRT/span_ms 输出" >&2
+    exit 1
+fi
 
 # === 2. 3D点云 → 重力水平的2D激光扫描 + 平面base_link TF ===
-echo "[2] 水平化投影: /cloud_registered + /Odometry → /scan..."
+echo "[2] 水平化投影: /cloud_registered_body + /Odometry → /scan..."
 # 覆盖桌面/椅面等低于雷达的障碍，同时保持在地面之上。
 python3 "$(dirname "$0")/pc2_to_scan.py" \
     --ros-args \
-    -p cloud_topic:=/cloud_registered \
+    -p cloud_topic:=/cloud_registered_body \
+    -p cloud_in_body_frame:=true \
     -p odom_topic:=/Odometry \
     -p world_frame:=camera_init \
     -p corrected_world_frame:=odom_2d \
@@ -69,8 +75,17 @@ python3 "$(dirname "$0")/pc2_to_scan.py" \
     -p min_height:=-1.10 \
     -p max_height:=0.30 \
     -p angle_increment:=0.0087 \
-    -p range_min:=0.55 \
+    -p range_min:=0.30 \
     -p range_max:=30.0 \
+    -p self_filter_enabled:=true \
+    -p self_min_x:=-0.35 \
+    -p self_max_x:=0.40 \
+    -p self_min_y:=-0.38 \
+    -p self_max_y:=0.38 \
+    -p ground_filter_enabled:=true \
+    -p ground_max_height:=-1.07 \
+    -p min_cluster_beams:=3 \
+    -p cluster_distance_tolerance:=0.20 \
     > logs/pointcloud2d.log 2>&1 &
 PIDS+=("$!")
 sleep 2
@@ -87,7 +102,7 @@ echo ""
 echo "========================================="
 echo "  建图流程已启动！"
 echo "  TF: map → odom_2d → camera_init/body，odom_2d → base_link"
-echo "  Scan: /cloud_registered → 水平化 → /scan → slam_toolbox → /map"
+echo "  Scan: /cloud_registered_body → 水平化 → /scan → slam_toolbox → /map"
 echo ""
 echo "  打开 RViz 查看 2D 地图:"
 echo "    rviz2 -d install/gld_robot_description/share/gld_robot_description/rviz/nav2_new.rviz"

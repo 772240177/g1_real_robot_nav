@@ -74,7 +74,7 @@ def generate_launch_description():
         name='amcl',
         output='screen',
         parameters=[params_file],
-        remappings=[('/map', map_topic_override)]
+        remappings=[('/map', map_topic_override)],
     )
 
     # 4. AMCL 生命周期
@@ -88,19 +88,8 @@ def generate_launch_description():
             {'bond_timeout': 15.0}]
     )
 
-    # 5. twist_mux 优先级仲裁 — G1 安全生命线: 手柄>Nav2
-    twist_mux_params = os.path.join(me_share_path, 'config', 'twist_mux.yaml')
-    twist_mux_cmd = Node(
-        package='twist_mux',
-        executable='twist_mux',
-        name='twist_mux',
-        output='screen',
-        parameters=[twist_mux_params],
-        remappings=[('/cmd_vel_out', '/cmd_vel_safe')],
-    )
-
-    # Final autonomous-command safety layer. Teleoperation remains the
-    # higher-priority twist_mux input and can take over without Nav2 recovery.
+    # Final autonomous-command safety layer. Its output connects directly to
+    # the SDK2 bridge; the G1's native handheld controller stays outside ROS.
     collision_monitor_cmd = Node(
         package='nav2_collision_monitor',
         executable='collision_monitor',
@@ -108,6 +97,9 @@ def generate_launch_description():
         output='screen',
         parameters=[params_file],
     )
+    # The persistent Pad/Nav2 selector and SDK2 bridge are deliberately not
+    # owned by this launch file. scripts/motion_bridge_real.sh starts them once,
+    # so stopping Nav2 never removes Pad control.
     lifecycle_collision_cmd = Node(
         package='nav2_lifecycle_manager',
         executable='lifecycle_manager',
@@ -120,7 +112,7 @@ def generate_launch_description():
         ],
     )
 
-    # 6. 导航组件。Humble 组合模式会让本项目的两个 costmap 参数串用，
+    # 5. 导航组件。Humble 组合模式会让本项目的两个 costmap 参数串用，
     # 因此保持独立进程，确保 local_costmap 使用 odom_2d/rolling_window。
     navigation_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -132,6 +124,15 @@ def generate_launch_description():
             'autostart': 'True',
             'use_composition': 'False',
         }.items()
+    )
+
+    # Voice-agent navigation endpoint: forwards /guard/navi goals to Nav2 and
+    # publishes execution results on /guard/navi_status.
+    guard_navi_receiver_cmd = Node(
+        package='me_nav2_bringup',
+        executable='guard_navi_receiver.py',
+        name='guard_navi_receiver',
+        output='screen',
     )
 
     # 6. rviz
@@ -157,8 +158,8 @@ def generate_launch_description():
     ld.add_action(lifecycle_local_cmd)
     ld.add_action(collision_monitor_cmd)
     ld.add_action(lifecycle_collision_cmd)
-    ld.add_action(twist_mux_cmd)
     ld.add_action(navigation_cmd)
+    ld.add_action(guard_navi_receiver_cmd)
     ld.add_action(rviz_cmd)
 
     return ld

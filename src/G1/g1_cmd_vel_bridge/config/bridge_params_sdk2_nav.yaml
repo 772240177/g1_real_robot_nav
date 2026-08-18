@@ -1,7 +1,8 @@
 g1_cmd_vel_bridge:
   ros__parameters:
-    # Only twist_mux may publish this hardware-boundary topic.
-    cmd_vel_topic: "/cmd_vel_safe"
+    # Only collision_monitor may publish this autonomous-motion boundary.
+    # The G1 native handheld controller remains outside this ROS command path.
+    cmd_vel_topic: "/cmd_vel_collision"
     emergency_stop_topic: "/emergency_stop"
 
     motion_backend: "sdk2"
@@ -18,19 +19,19 @@ g1_cmd_vel_bridge:
 
     # Second authorization gate. It must always be false at startup.
     enable_motion: false
-    # Start with differential-style Nav2 motion. Lateral stepping can be
-    # enabled only after a dedicated low-speed test and controller retuning.
-    enable_lateral_motion: false
+    # Permit low-speed holonomic stepping requested by Nav2. The final bridge
+    # clamps vy independently and collision_monitor remains upstream.
+    enable_lateral_motion: true
 
     # Hardware boundary: Nav2 normally commands 0.20 m/s, while this final
     # guard permits at most 0.30 m/s for a deliberate operator override.
     min_vx: -0.30
     max_vx: 0.30
-    min_vy: 0.00
-    max_vy: 0.00
+    min_vy: -0.10
+    max_vy: 0.10
     max_planar_speed: 0.30
-    min_wz: -0.20
-    max_wz: 0.20
+    min_wz: -0.30
+    max_wz: 0.30
     cmd_timeout: 0.30
     control_rate: 20.0
     use_stop_move_on_timeout: true

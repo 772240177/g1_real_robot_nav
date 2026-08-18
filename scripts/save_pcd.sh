@@ -20,7 +20,16 @@ fi
 
 AFTER_SIGNATURE="$(stat -c '%Y:%s' "$PCD_PATH" 2>/dev/null || true)"
 if [[ -s "$PCD_PATH" && "$AFTER_SIGNATURE" != "$BEFORE_SIGNATURE" ]]; then
-    echo "3D PCD 已保存: $PCD_PATH ($(du -h "$PCD_PATH" | awk '{print $1}'))"
+    MAP_DIR="$WORKSPACE_ROOT/src/me_nav2_bringup/map/map1"
+    mkdir -p "$MAP_DIR"
+    if [[ -e "$MAP_DIR/test.pcd" ]]; then
+        BACKUP_DIR="$MAP_DIR/backup_$(date +%Y%m%d_%H%M%S)"
+        mkdir -p "$BACKUP_DIR"
+        cp -a "$MAP_DIR/test.pcd" "$BACKUP_DIR/"
+        echo "旧3D地图已备份到: $BACKUP_DIR"
+    fi
+    cp -a "$PCD_PATH" "$MAP_DIR/test.pcd"
+    echo "3D PCD 已保存: $MAP_DIR/test.pcd ($(du -h "$MAP_DIR/test.pcd" | awk '{print $1}'))"
     exit 0
 fi
 

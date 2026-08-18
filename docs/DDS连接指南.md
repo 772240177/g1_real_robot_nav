@@ -1,136 +1,109 @@
-以后按“两个网卡各管一个网络”的方式连接最稳定。
-一次性配置
-VMware：
-网卡 1 → NAT（VMnet8），对应虚拟机 ens33
-网卡 2 → 桥接到电脑的物理有线网卡，对应 ens37
-不要使用“自动桥接”
-虚拟机 Netplan 推荐配置，假设为 G1 保留 192.168.123.110：
-network:
-  version: 2
-  renderer: NetworkManager
-  ethernets:
-    ens33:
-      dhcp4: true
-    ens37:
-      dhcp4: false
-      addresses:
-        - 192.168.123.110/24
-      optional: true
-注意：
-.110 只是示例，必须先和同事确认这个 IP 永久留给你。
-ens37 不配置网关和 DNS。
-ens33 必须删除现在的 192.168.123.101，只保留 NAT 的 192.168.112.x。
-配置后执行一次：
-sudo netplan generate
-sudo netplan apply
-G1 的 CycloneDDS Peer 改成虚拟机的新固定地址：
-ssh unitree@192.168.123.164
-sed -i 's|192.168.123.100|192.168.123.110|g' \
-  /home/unitree/cyclonedds_ws/cyclonedds.xml
-修改后需要重启真正的雷达/DDS发布程序；不知道具体服务名时，直接重启 G1 最可靠。仅执行 ros2 daemon restart 不会让已经运行的雷达发布程序重新读取 XML。
-以后每次连接
-插好 G1 网线，确认 VMware 两张虚拟网卡均为“已连接”。
+# G1 DDS 连接指南（VMware 双网卡）
 
-检查路由：
+## 固定网络分工
 
+- `ens33`：VMware NAT（VMnet8），只获取 `192.168.112.x`，负责互联网。
+- `ens37`：桥接到电脑的物理有线网卡，固定为 `192.168.123.101/24`，只连接 G1。
+- G1：`192.168.123.164`。
+
+两块虚拟网卡绝不能同时拥有 `192.168.123.101`。否则 Linux 的路由可能看似正确，DDS/ARP 回包仍会在两块网卡之间漂移，表现为“一个终端有数据，另一个终端没有数据”。
+
+当前 NetworkManager 配置已经修正。重启虚拟机后先检查：
+
+```bash
+ip -br address
 ip route get 192.168.123.164
-必须显示类似：
-192.168.123.164 dev ens37 src 192.168.123.110
-检查通信：
-ping 192.168.123.164
+```
+
+必须类似：
+
+```text
+ens33  UP  192.168.112.x/24
+ens37  UP  192.168.123.101/24
+192.168.123.164 dev ens37 src 192.168.123.101
+```
+
+如果 ens33 再次出现 `192.168.123.101`，执行：
+
+```bash
+nmcli connection modify netplan-ens33 \
+  ipv4.method auto ipv4.addresses '' ipv4.gateway '' ipv4.routes '' \
+  ipv4.never-default no
+
+nmcli connection modify 'Profile 1' \
+  connection.interface-name ens37 ipv4.method manual \
+  ipv4.addresses 192.168.123.101/24 ipv4.gateway '' ipv4.routes '' \
+  ipv4.never-default yes
+
+nmcli connection up netplan-ens33
+nmcli connection up 'Profile 1'
+```
+
+不要再手动执行 `dhclient ens33`、`netplan apply`、重启 NetworkManager 或反复关闭网卡。NetworkManager 会自动为 ens33 获取 NAT 地址。
+
+## G1 的 CycloneDDS Peer
+
+G1 上的 Peer 地址应指向虚拟机的 G1 网卡：
+
+```bash
 ssh unitree@192.168.123.164
-加载 ROS 环境：
-source ~/Lidar_nav2_ws/scripts/setup_g1_ros.sh
+grep -n "Peer" /home/unitree/cyclonedds_ws/cyclonedds.xml
+```
+
+应看到 `192.168.123.101`。如果不是，修改 XML，并重启真正的雷达/DDS 发布程序；只重启 `ros2 daemon` 不会让已运行的发布程序重新读取 XML。
+
+## 每次连接 G1
+
+每一个新终端都执行同一套环境，不能依赖某个旧 VSCode 终端残留的环境变量：
+
+```bash
+cd ~/Lidar_nav2_ws
+source scripts/setup_g1_ros.sh
 ros2 daemon stop 2>/dev/null
 ros2 daemon start
-验证数据：
-ros2 topic hz /utlidar/cloud_livox_mid360
-ros2 topic hz /utlidar/imu_livox_mid360
-应分别稳定在约 10 Hz 和 200 Hz，连续观察至少一分钟。
-启动建图：
-./scripts/mapping_real_relay.sh
-新终端：
-rviz2 -d ~/Lidar_nav2_ws/install/gld_robot_description/share/gld_robot_description/rviz/nav2_new.rviz
-建图过程中不要再执行 netplan apply、systemctl restart NetworkManager、dhclient 或关闭网卡，否则 DDS 和 FAST-LIO 都需要重新启动。
+```
 
+验证：
 
-
-
-
-# 重启ens33网卡
-sudo ip link set ens33 down
-sudo ip link set ens33 up
-# 调用DHCP自动从VMnet8(NAT)获取IP
-sudo dhclient ens33
-
-
-# 只执行一次
-sudo systemctl restart NetworkManager
-sudo netplan apply
-sudo dhclient ens33
-
-ssh unitree@192.168.123.164
-
-核心：
-# VM本地
-source ~/Lidar_nav2_ws/scripts/setup_g1_ros.sh
-ros2 daemon stop 2>/dev/null && ros2 daemon start
-
-# G1 (SSH)
-sed -i 's|<旧IP>|192.168.123.100|g' /home/unitree/cyclonedds_ws/cyclonedds.xml
-ros2 daemon stop && ros2 daemon start
-
-# 验证
+```bash
+ip route get 192.168.123.164
 ros2 topic list | grep utlidar
+ros2 topic hz /utlidar/cloud_livox_mid360   # 约 10 Hz
+ros2 topic hz /utlidar/imu_livox_mid360     # 约 200 Hz
+```
 
+如果一个终端能收到而另一个不能，先在两个终端重新执行 `source scripts/setup_g1_ros.sh`，再检查 `ip -br address`。不要通过清理 `/dev/shm` 或 `pkill -9 -f ros` 掩盖双网卡配置错误。
 
-ros2 topic hz /utlidar/cloud_livox_mid360
-ros2 topic hz /utlidar/imu_livox_mid360
+## 建图
 
-
-
-
-
-
-oh my zsh
-
-
-
-
-
-
-
-
-
-
-
-# 清理
-pkill -9 -f "ros|fast_lio|slam|rviz|relay|lio_interface|sensor_scan|robot_desc|odom_tf" 2>/dev/null
-sleep 2
-rm -rf /dev/shm/cyclonedds_*
-source ~/Lidar_nav2_ws/scripts/setup_g1_ros.sh
-ros2 daemon stop 2>/dev/null && ros2 daemon start
-
-# 验证能收到 G1 数据（topic 名要对）
-ros2 topic hz /utlidar/cloud_livox_mid360
-# 应该是 ~10Hz
-
-ros2 topic hz /utlidar/imu_livox_mid360
-# 也必须持续输出频率
-
-# Ctrl-C 退出后启动建图
+```bash
+cd ~/Lidar_nav2_ws
 ./scripts/mapping_real_relay.sh
+```
 
+新终端：
 
+```bash
+cd ~/Lidar_nav2_ws
+source scripts/setup_g1_ros.sh
 
-pkill -9 -f "fast_lio|slam|rviz|static_transform|pc2_to_scan" 2>/dev/null
-sleep 2; rm -rf /dev/shm/cyclonedds_*
-source ~/Lidar_nav2_ws/scripts/setup_g1_ros.sh
-ros2 daemon stop 2>/dev/null && ros2 daemon start
-./scripts/mapping_real_relay.sh
+rviz2 -d install/gld_robot_description/share/gld_robot_description/rviz/nav2_new.rviz
+```
 
+## 保存地图导航
 
+```bash
+cd ~/Lidar_nav2_ws
+./scripts/motion_bridge_real.sh
+```
 
+保持上述终端运行，需要导航时在新终端执行：
 
-# 新终端
-rviz2 -d ~/Lidar_nav2_ws/install/gld_robot_description/share/gld_robot_description/rviz/nav2_new.rviz
+```bash
+cd ~/Lidar_nav2_ws
+./scripts/nav2_real.sh
+```
+
+`motion_bridge_real.sh` 持有唯一的 Pad/Nav2 共享运动桥。`nav2_real.sh` 只启动 FAST-LIO、二维投影、地图、AMCL、避障和导航，然后等待在 RViz 中设置 `2D Pose Estimate`；它不会创建或关闭运动桥。完成 TF、定位和代价地图检查前，不要在导航模式执行 `arm_motion.sh`。
+
+在 `nav2_real.sh` 终端按 `Ctrl+C` 只停止导航，Pad 仍可使用；在 `motion_bridge_real.sh` 终端按 `Ctrl+C` 才会关闭共享运动桥。
