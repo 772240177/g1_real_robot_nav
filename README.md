@@ -12,6 +12,7 @@
 - SLAM Toolbox 二维建图
 - AMCL 保存地图定位
 - Nav2 全局规划、DWB 局部规划和动态避障
+- 碰撞走廊构建
 - Collision Monitor 最终碰撞保护
 - Pad 与 Nav2 共享的安全运动选择链路
 - Unitree SDK2 G1 速度控制桥
