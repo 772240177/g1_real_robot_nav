@@ -1,0 +1,37 @@
+name: Navigation checks
+
+on:
+  pull_request:
+  push:
+    branches: [real_robot, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-hardware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check submodule mappings without downloading dependencies
+        run: git submodule init
+      - name: Check shell and Python syntax without starting ROS
+        shell: bash
+        run: |
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
+          /usr/bin/python3 -m compileall -q scripts src/me_nav2_bringup \
+            src/G1/g1_cmd_vel_bridge src/g1_*.py g1_cloud_relay.py
+      - name: Install the YAML parser if missing
+        run: |
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get update
+            sudo apt-get install -y python3-yaml
+          fi
+      - name: Check the shipped navigation profiles
+        run: /usr/bin/python3 -B -m unittest discover -s tests -p 'test_navigation_config.py' -v
