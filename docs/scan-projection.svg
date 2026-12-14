@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 344" width="1120" height="344" role="img" aria-labelledby="title desc">
+  <title id="title">G1 navigation · Offline scan projection</title>
+  <desc id="desc">A synthetic obstacle at two metres yields three adjacent beams. For an odometry sample at time zero, the cloud at minus 30 milliseconds is dropped, plus 10 is matched, and plus 50 waits for more data.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".4">
+      <stop stop-color="#0c2739"/><stop offset="1" stop-color="#0b182a"/>
+    </linearGradient>
+    <linearGradient id="beam" x2="1" y2="0">
+      <stop stop-color="#27c8be" stop-opacity=".05"/><stop offset="1" stop-color="#5ef5d5" stop-opacity=".42"/>
+    </linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle r="1.1" cx="9" cy="9" fill="#92bacb" opacity=".19"/>
+    </pattern>
+    <clipPath id="plot"><rect x="22" y="62" width="492" height="202"/></clipPath>
+  </defs>
+  <rect width="1120" height="344" rx="18" fill="url(#bg)"/>
+  <path stroke="#32495f" d="M541 30V314"/>
+  <g font-family="Arial,Helvetica,sans-serif" fill="#eaf6ff">
+    <g font-size="16" font-weight="bold" fill="#74e6d2" letter-spacing="2.2">
+      <text x="35" y="44">01   /   SYNTHETIC SCAN</text>
+      <text x="581" y="44">02   /   TIME ALIGNMENT</text>
+    </g>
+    <g clip-path="url(#plot)">
+      <rect x="22" y="62" width="492" height="202" fill="url(#dots)"/>
+      <g fill="none" stroke="#426278">
+        <circle cx="78" cy="220" r="95"/><circle cx="78" cy="220" r="190"/>
+        <circle cx="78" cy="220" r="285"/><circle cx="78" cy="220" r="380"/>
+        <path d="M38 220H503M78 67V260M78 220L460 81M78 220L343 67" stroke-dasharray="5 6"/>
+      </g>
+      <path d="M78 220L449.8 141L452.2 154Z" fill="url(#beam)"/>
+      <path d="M78 220L449.7 141M78 220L451 147.5M78 220L452.2 154" fill="none" stroke="#69edd1" stroke-width="1.6"/>
+      <path d="M78 220L241 120M78 220L230 220M78 220L143 230" stroke="#a0b6c9" stroke-dasharray="3 5" fill="none"/>
+      <g fill="none" stroke="#a0b6c9" stroke-width="2.4">
+        <path d="M236 115l10 10m0 -10l-10 10M225 215l10 10m0 -10l-10 10M138 225l10 10m0 -10l-10 10"/>
+      </g>
+      <g fill="#8fffea" stroke="#122e3a" stroke-width="1">
+        <circle cx="449.7" cy="141" r="3.8"/><circle cx="451" cy="147.5" r="3.8"/><circle cx="452.2" cy="154" r="3.8"/>
+      </g>
+      <circle cx="78" cy="220" r="21" fill="#0b2033" stroke="#4e8b9c"/>
+      <path d="M94 220L67 209L72 220L67 231Z" fill="#ecf9ff"/>
+    </g>
+    <text x="383" y="106" fill="#86f5df" font-weight="bold" font-size="26">2.00 m</text>
+    <path d="M450 115v18" stroke="#86f5df"/>
+    <g fill="#b2cad9" font-size="17">
+      <text x="52" y="263">G1</text><text x="249" y="247">1 m</text>
+      <text x="441" y="247">2 m</text>
+      <text x="589" y="118">−30 ms</text><text x="803" y="118" fill="#86f5df">+10 ms</text>
+      <text x="1008" y="118">+50 ms</text>
+    </g>
+    <g font-size="19">
+      <circle cx="44" cy="302" r="5" fill="#7af1da"/>
+      <text x="60" y="309">3 obstacle beams</text>
+      <path d="M264 296l12 12m0 -12l-12 12" stroke="#a0b6c9" stroke-width="2.5"/>
+      <text x="289" y="309" fill="#c4d7e4">Filtered returns</text>
+    </g>
+    <rect x="673" y="136" width="208" height="60" rx="7" fill="#154446"/>
+    <path d="M583 166H1080" stroke="#7992ab" stroke-width="2"/>
+    <path d="M777 95V224" stroke-dasharray="5 5" stroke="#f1f8fe" stroke-width="1.6"/>
+    <path d="M673 143V189M881 143V189" stroke="#4e988f" stroke-width="2"/>
+    <circle cx="621" cy="166" r="8" fill="#ffad83"/>
+    <circle cx="829" cy="166" r="13" fill="#64f3cf" opacity=".24"/>
+    <circle cx="829" cy="166" r="8" fill="#64f3cf"/>
+    <circle cx="1037" cy="166" r="8" stroke="#c1d7fc" stroke-width="3" fill="#142340"/>
+    <g font-size="19" text-anchor="middle" font-weight="bold">
+      <text x="621" y="225" fill="#ffb793">Stale</text>
+      <text x="829" y="225" fill="#86f5df">Matched</text>
+      <text x="1037" y="225" fill="#c1d7fc">Pending</text>
+    </g>
+    <text x="777" y="82" font-size="17" text-anchor="middle">Odometry</text>
+    <path d="M583 263H1078" stroke="#314357"/>
+    <text x="583" y="309" font-size="19" fill="#c4d7e4">Match window</text>
+    <text x="1078" y="309" text-anchor="end" font-weight="bold" font-size="23" fill="#86f5df">±20 ms</text>
+  </g>
+</svg>
