@@ -74,6 +74,16 @@ class PadCmdSelector(Node):
         return command
 
     def nav_command(self, message):
+        # Reject the whole command before clamping. In particular, min(limit,
+        # NaN) can return limit. Never reuse an earlier velocity on bad input.
+        components = (
+            message.linear.x, message.linear.y, message.linear.z,
+            message.angular.x, message.angular.y, message.angular.z,
+        )
+        if not all(math.isfinite(value) for value in components):
+            self.nav = Twist()
+            self.nav_time = None
+            return
         self.nav = self.copy_command(message)
         self.nav_time = self.now_seconds()
 
