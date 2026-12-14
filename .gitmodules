@@ -4,3 +4,9 @@
 [submodule "src/unitree_sdk2_python"]
 	path = src/unitree_sdk2_python
 	url = https://github.com/unitreerobotics/unitree_sdk2_python.git
+[submodule "src/localization/rtabmap"]
+	path = src/localization/rtabmap
+	url = https://github.com/introlab/rtabmap.git
+[submodule "src/registration/KISS-Matcher"]
+	path = src/registration/KISS-Matcher
+	url = https://github.com/MIT-SPARK/KISS-Matcher.git
