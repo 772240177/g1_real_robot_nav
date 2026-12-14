@@ -4,6 +4,32 @@
 
 > 本仓库面向真机调试。机器人运动具有风险，第一次运行必须在空旷场地进行，由操作员持有原装手柄并随时准备接管。
 
+[English quick start](./README_EN.md)
+
+## 无需机器人即可体验点云投影
+
+在仓库根目录运行下面的示例。普通克隆即可，无需子模块或编译工作空间。
+请先加载已安装的 ROS 2 环境。示例依赖 NumPy、rclpy、geometry_msgs、nav_msgs、
+sensor_msgs、sensor_msgs_py、std_msgs 和 tf2_ros 的 Python 模块。
+示例已在 ROS 2 Jazzy 离线测试，项目的真机目标环境为 Humble。
+
+```bash
+python3 scripts/offline_scan_demo.py
+```
+
+脚本用合成点云和一条里程计样本调用 [点云投影代码](./scripts/pc2_to_scan.py)，
+在内存中生成 LaserScan，不启动 ROS 节点，也不连接机器人。
+预期出现一条过期帧警告，最后一行应为
+
+```text
+Scans=1 stale=1 pending=1 beams=3 nearest=2.00m
+```
+
+以 20 ms 为匹配容差，三帧点云分别早到 30 ms、晚到 10 ms 和晚到 50 ms。
+第一帧过期，第二帧匹配成功，第三帧等待后续里程计。
+经过机身、地面和孤立点过滤，左前方 2 米处的障碍物占据 3 条扫描束。
+这些数值来自合成测试，仅用于验证投影逻辑。下文的硬件要求适用于真机流程。
+
 ## 功能概览
 
 - Livox MID-360 点云与 IMU 接入

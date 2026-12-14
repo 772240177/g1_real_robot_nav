@@ -1,4 +1,45 @@
-# Lidar_nav2_ws
+# G1 Real Robot Navigation
+
+[中文说明](./README.md)
+
+This ROS 2 workspace connects an inverted Livox MID-360, FAST-LIO, Nav2 and
+Unitree SDK2 on a Unitree G1. The target robot environment is Ubuntu 22.04
+with ROS 2 Humble. See the [G1 guide](./README.md) for the full system layout.
+
+## Try the scan projection without a robot
+
+Use a regular clone, without submodules or a workspace build. Source your
+ROS 2 environment with NumPy, rclpy, geometry_msgs, nav_msgs, sensor_msgs,
+sensor_msgs_py, std_msgs and tf2_ros available to Python. This offline example
+has been tested with ROS 2 Jazzy. From the repository root run
+
+```bash
+python3 scripts/offline_scan_demo.py
+```
+
+The demo feeds synthetic point clouds and one cached odometry sample to the
+[production projector](./scripts/pc2_to_scan.py). It creates a LaserScan in
+memory without starting a ROS node or connecting to a robot. Expect one stale
+cloud warning and the following last line.
+
+```text
+Scans=1 stale=1 pending=1 beams=3 nearest=2.00m
+```
+
+With a 20 ms tolerance, the cloud at −30 ms is dropped, the one at +10 ms
+matches, and the one at +50 ms waits for future odometry. After filtering
+body, ground and isolated returns, three beams detect a synthetic obstacle
+2 m ahead and to the left. This checks projection logic only.
+
+## Legacy four-wheel workspace
+
+The archived instructions below describe a different platform. Use the
+[G1 guide](./README.md) for the current robot.
+
+<details>
+<summary>Four-wheel reference and acknowledgements</summary>
+
+## Lidar_nav2_ws
 
 A ROS 2-based 3D LiDAR autonomous navigation system
 
@@ -356,3 +397,5 @@ This project is built on the following open-source projects:
 This project is open source under the [MIT License](./LICENSE).
 
 ---
+
+</details>
