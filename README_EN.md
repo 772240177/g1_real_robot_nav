@@ -1,17 +1,21 @@
 # Unitree G1 Navigation
 
 [![Navigation checks](https://github.com/772240177/g1_real_robot_nav/actions/workflows/navigation-checks.yml/badge.svg?branch=real_robot)](https://github.com/772240177/g1_real_robot_nav/actions/workflows/navigation-checks.yml)
-[中文](./README.md) · [G1 deployment guide (中文)](./docs/g1-deployment.md) · [Releases](https://github.com/772240177/g1_real_robot_nav/releases) · [Issues](https://github.com/772240177/g1_real_robot_nav/issues)
+[中文](./README.md) · [Offline demo](#run-the-offline-demo) · [G1 deployment guide (中文)](./docs/g1-deployment.md) · [Releases](https://github.com/772240177/g1_real_robot_nav/releases) · [Issues](https://github.com/772240177/g1_real_robot_nav/issues)
 
 This ROS 2 workspace converts point clouds from an inverted Livox MID-360 on the Unitree G1 into 2D scans for Nav2. Use SLAM Toolbox to build a map, localize with AMCL, and send goals from RViz, an app or a voice interface.
 
-**Try it without a robot.** The offline example runs the project's scan projector on synthetic data. The left panel shows three beams that survive filtering. The right panel shows which point cloud matches the odometry sample.
+## G1 navigation app · Field recording
 
-[![Synthetic scan with three beams at 2 m. Of three clouds, one is stale, one matches within 20 ms, and one awaits new odometry.](./docs/scan-projection.svg)](./scripts/offline_scan_demo.py)
+Watch the corner on the left. As the app updates the estimated pose during relocalization, the red LiDAR returns line up with the black walls on the map.
+
+![G1 navigation app recording showing a pose update and the alignment of LiDAR returns on a local occupancy grid.](./docs/g1-app-relocalization.gif)
+
+*Cropped screen recording at 1.25× speed with a wait removed. The jump in the marker shows a pose correction. The robot itself is off camera.*
 
 ## Run the offline demo
 
-Start in a terminal with ROS 2 Jazzy installed. The example runs in memory without submodules, a workspace build, a ROS node or a hardware connection.
+**No robot required.** The example runs the project’s scan projector on synthetic data. Start in a terminal with ROS 2 Jazzy installed. The example runs in memory without submodules, a workspace build, a ROS node or a hardware connection.
 
 ```bash
 git clone --depth 1 --branch real_robot https://github.com/772240177/g1_real_robot_nav.git
@@ -27,6 +31,8 @@ Scans=1 stale=1 pending=1 beams=3 nearest=2.00m
 ```
 
 The projector drops the cloud at −30 ms, matches the one at +10 ms and queues the one at +50 ms for later odometry. The match window is ±20 ms. After removing body, ground and isolated returns, the scan contains three adjacent beams from an obstacle 2 m ahead and to the left.
+
+[![Synthetic scan with three beams at 2 m. Of three clouds, one is stale, one matches within 20 ms, and one awaits new odometry.](./docs/scan-projection.svg)](./scripts/offline_scan_demo.py)
 
 The example needs NumPy, `rclpy`, `geometry_msgs`, `nav_msgs`, `sensor_msgs`, `sensor_msgs_py`, `std_msgs` and `tf2_ros`. For a reproducible checkout, replace `real_robot` in the clone command with a [release tag](https://github.com/772240177/g1_real_robot_nav/releases).
 

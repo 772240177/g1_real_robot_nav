@@ -1,17 +1,21 @@
 # Unitree G1 自主导航
 
 [![Navigation checks](https://github.com/772240177/g1_real_robot_nav/actions/workflows/navigation-checks.yml/badge.svg?branch=real_robot)](https://github.com/772240177/g1_real_robot_nav/actions/workflows/navigation-checks.yml)
-[English](./README_EN.md) · [真机部署](./docs/g1-deployment.md) · [版本下载](https://github.com/772240177/g1_real_robot_nav/releases) · [反馈问题](https://github.com/772240177/g1_real_robot_nav/issues)
+[English](./README_EN.md) · [离线快速开始](#离线快速开始) · [真机部署](./docs/g1-deployment.md) · [版本下载](https://github.com/772240177/g1_real_robot_nav/releases) · [反馈问题](https://github.com/772240177/g1_real_robot_nav/issues)
 
 这个 ROS 2 工作空间把 G1 上倒装的 Livox MID-360 点云转换成 Nav2 可用的二维扫描。你可以用 SLAM Toolbox 建图，用 AMCL 在已保存的地图上定位，再从 RViz、App 或语音助手发送导航目标。
 
-**没有机器人也能试。** 下面的示例使用真实的投影代码和合成数据。左图显示过滤后保留的 3 条扫描束，右图显示里程计时间如何决定一帧点云的去留。
+## G1 导航 App 实测界面
 
-[![离线投影示意图。左前方 2 米处保留三条扫描束。匹配窗口为正负 20 毫秒，三帧点云分别过期、匹配和等待。](./docs/scan-projection.svg)](./scripts/offline_scan_demo.py)
+留意左侧墙角。重定位后，红色激光回波与黑色栅格地图的墙面轮廓对齐。
+
+![G1 导航 App 实测录屏。重定位前后，激光回波和位姿标记在局部栅格地图上更新。](./docs/g1-app-relocalization.gif)
+
+*局部录屏，1.25 倍速，已剪去等待片段。彩色坐标轴的跳变表示位姿估计更新，画面中没有机身行走实拍。*
 
 ## 离线快速开始
 
-在装有 **ROS 2 Jazzy** 的终端中执行以下命令。普通克隆即可，无需拉取子模块、编译工作空间或连接 G1。
+**没有机器人也能试。** 下面的示例使用项目的点云投影代码和合成数据。在装有 **ROS 2 Jazzy** 的终端中执行以下命令。普通克隆即可，无需拉取子模块、编译工作空间或连接 G1。
 
 ```bash
 git clone --depth 1 --branch real_robot https://github.com/772240177/g1_real_robot_nav.git
@@ -27,6 +31,8 @@ Scans=1 stale=1 pending=1 beams=3 nearest=2.00m
 ```
 
 三帧点云相对同一条里程计的时间差分别为 −30、+10 和 +50 ms。匹配容差为 ±20 ms，第一帧过期丢弃，第二帧生成 `LaserScan`，第三帧等待下一条里程计。第二帧中的机身、地面和孤立回波被过滤，最近的障碍物位于左前方 2 米处。
+
+[![离线投影示意图。左前方 2 米处保留三条扫描束。匹配窗口为正负 20 毫秒，三帧点云分别过期、匹配和等待。](./docs/scan-projection.svg)](./scripts/offline_scan_demo.py)
 
 <details>
 <summary>缺少 Python 模块或想固定版本？</summary>
